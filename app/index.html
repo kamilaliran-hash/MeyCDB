@@ -71,7 +71,7 @@ tr.click:hover td{background:#fbf8ec}
 .drop{border:2px dashed #c7cdd9;border-radius:10px;padding:22px;text-align:center;color:var(--muted);cursor:pointer;background:#fafbfc;margin-bottom:12px}
 .cf{margin-top:14px;border-top:1px dashed var(--line);padding-top:12px}
 .cf-head{display:flex;align-items:center;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px}
-.cf-head span{flex:1}.cf-folder{color:var(--info);cursor:pointer;text-transform:none;letter-spacing:0;font-weight:500}
+.cf-head span{flex:1}.cf-head .btn{text-transform:none;letter-spacing:0;font-weight:500;color:var(--ink)}.cf-folder{color:var(--info);cursor:pointer;text-transform:none;letter-spacing:0;font-weight:500}
 .cf-drop{border:2px dashed #c7cdd9;border-radius:8px;padding:12px;text-align:center;color:var(--muted);font-size:12.5px;background:#fafbfc;margin-bottom:10px;cursor:pointer}
 .cf-drop a{color:var(--info);cursor:pointer;text-decoration:underline}
 .card.cf-over{outline:3px dashed var(--gold);outline-offset:-3px;background:#fdf8e6}.card.cf-over .cf-drop{border-color:var(--gold);color:var(--navy);background:#fff6d6}
@@ -173,7 +173,7 @@ table.items input,table.items select{padding:6px 7px}
    Storage: IndexedDB (documents saved as Blobs on this PC)
    ========================================================= */
 
-const APP_VERSION="1.3.1";
+const APP_VERSION="1.4.0";
 const MATTER_TYPES = ["Conveyancing","Litigation (Civil)","Litigation (Criminal)","Corporate / Commercial","Banking / Loan","Probate & Estate","Family / Divorce","Employment","Intellectual Property","Tenancy","Debt Recovery","Others"];
 const MATTER_STATUS = ["Open","In Progress","Pending","On Hold","Closed"];
 const DOC_CATEGORIES = ["Agreement / Contract","Court Filing / Pleading","Court Order / Judgment","Correspondence / Letter","Client ID / KYC","Title / Land Document","Company Document (SSM)","Evidence / Exhibit","Invoice / Receipt","Statutory Declaration / Affidavit","Notes / Memo","Others"];
@@ -464,6 +464,9 @@ function matterForm(m,presetClient){
     if(obj.status==="Closed"&&!obj.closedDate) obj.closedDate=today();
     if(isNew){ obj.id=uid(); obj.matterNo=await nextMatterNo(); obj.createdAt=nowISO(); }
     else { const mno=$("#f_mno").value.trim(); if(mno) obj.matterNo=mno; }
+    if(!isNew&&MD()&&(old.clientId!==obj.clientId||old.matterNo!==obj.matterNo)){
+      const oc=clientById(old.clientId), nc=clientById(obj.clientId);
+      try{ await MD().relocate(cfClient(oc),mRef(old),cfClient(nc),mRef(obj)); }catch(e){ alert("Matter saved, but its document folder could not be moved: "+e.message); } }
     await put("matters",obj);
     if(isNew) await logAct(obj.id,`Matter opened (${obj.matterNo})`,clientId);
     else {
@@ -524,21 +527,52 @@ async function viewMatter(id){
   $("#printM").onclick=()=>window.print();
   $("#delM").onclick=async()=>{
     if(!confirm(`Delete matter ${m.matterNo} and ALL ${docs.length} document(s) in it? This cannot be undone.`)) return;
+    if(MD()&&c){ try{ await MD().trashFolder(cfClient(c),mRef(m)); }catch(e){} }  // whole matter folder -> Recycle Bin
     for(const d of docs){ await del("docs",d.id); await del("files",d.id); }
     for(const a of acts) await del("activity",a.id);
     await del("matters",id); await logAct("",`Matter ${m.matterNo} deleted`,m.clientId);
     toast("Matter deleted"); go(c?"client":"matters",c?c.id:null);
   };
   document.querySelectorAll("[data-tab]").forEach(t=>t.onclick=()=>{matterTab=t.dataset.tab;viewMatter(id);});
-  if(matterTab==="docs") drawDocsTab(m,docs); else drawActTab(m,acts);
+  if(matterTab==="docs"){
+    drawDocsTab(m,docs);
+    if(MD()){ const r=await syncMatterFolder(m); missingDocs=r.missing;
+      if(r.changed){ await loadCache(); $("#tabBody")&&drawDocsTab(m,C.docs.filter(d=>d.matterId===id)); document.querySelector('[data-tab="docs"]').textContent=`📄 Documents (${C.docs.filter(d=>d.matterId===id).length})`; }
+      else if(missingDocs.size) drawDocsTab(m,docs); }
+  } else drawActTab(m,acts);
 }
+
+/* ---- matter documents on disk (desktop app) ---- */
+const MD = ()=> (window.meycdb&&window.meycdb.docs)||null;
+const mRef = m => ({matterNo:m.matterNo,title:m.title});
+function docLoc(d){ const m=matterById(d.matterId), c=m&&clientById(m.clientId); return m&&c?{c:cfClient(c),m:mRef(m)}:null; }
+// Move older in-app documents to the matter folder, and pick up files copied into the folder in Explorer.
+async function syncMatterFolder(m){
+  const md=MD(), c=clientById(m.clientId); if(!md||!c) return {changed:false,missing:new Set()};
+  let changed=false; const cl=cfClient(c), mr=mRef(m);
+  const docs=C.docs.filter(d=>d.matterId===m.id);
+  for(const d of docs) if(!d.diskName){
+    const f=await getOne("files",d.id); if(!f) continue;
+    try{ d.diskName=await md.save(cl,mr,d.name,await f.blob.arrayBuffer()); await put("docs",d); await del("files",d.id); changed=true; }catch(e){ console.warn(e); }
+  }
+  let onDisk=[]; try{ onDisk=await md.list(cl,mr); }catch(e){ return {changed,missing:new Set()}; }
+  const known=new Set(docs.map(d=>d.diskName).filter(Boolean));
+  for(const f of onDisk) if(!known.has(f.name)){
+    await put("docs",{id:uid(),matterId:m.id,name:f.name,diskName:f.name,type:"",size:f.size,title:f.name.replace(/\.[^.]+$/,""),category:guessCat(f.name),docDate:f.mtime.slice(0,10),description:"",tags:"",uploadedBy:"(added in folder)",version:1,uploadedAt:nowISO()});
+    await logAct(m.id,`Document found in folder: ${f.name}`,m.clientId); changed=true;
+  }
+  const names=new Set(onDisk.map(f=>f.name));
+  return {changed,missing:new Set(docs.filter(d=>d.diskName&&!names.has(d.diskName)).map(d=>d.id))};
+}
+let missingDocs=new Set();
 
 function drawDocsTab(m,docs){
   $("#tabBody").innerHTML=`
   <div class="drop" id="drop">⬆ <b>Drag & drop files here</b> or click to choose — PDF, Word, Excel, images, scans…<input type="file" id="fileIn" multiple hidden></div>
-  <div class="toolbar"><input id="dq" placeholder="Filter documents…" value="${esc(docFilter.q)}" style="width:240px"><select id="dc"><option value="">All categories</option>${opts(DOC_CATEGORIES,docFilter.cat)}</select></div>
+  <div class="toolbar"><input id="dq" placeholder="Filter documents…" value="${esc(docFilter.q)}" style="width:240px"><select id="dc"><option value="">All categories</option>${opts(DOC_CATEGORIES,docFilter.cat)}</select><span class="sp"></span>${MD()?`<button class="btn" id="mdFolder" title="Open this matter's folder in Windows Explorer">📂 Open folder</button>`:""}</div>
   <div id="dlist"></div>`;
   const drop=$("#drop"), fin=$("#fileIn");
+  if($("#mdFolder")) $("#mdFolder").onclick=async()=>{ const c=clientById(m.clientId); try{ await MD().openFolder(cfClient(c),mRef(m)); }catch(e){ alert(e.message); } };
   drop.onclick=()=>fin.click();
   fin.onchange=()=>{ if(fin.files.length) uploadForm(m,[...fin.files]); fin.value=""; };
   drop.ondragover=e=>{e.preventDefault();drop.classList.add("over");};
@@ -560,25 +594,35 @@ function docTable(list,showMatter,q){
   return `<table><tr><th></th><th>Document</th>${showMatter?"<th>Matter / Client</th>":""}<th>Category</th><th>Doc date</th><th>Uploaded</th><th>Size</th><th></th></tr>
   ${list.map(d=>{const m=matterById(d.matterId), c=m&&clientById(m.clientId);
     return `<tr><td style="width:42px">${fileIcon(d.name)}</td>
-    <td><b>${hl(d.title||d.name,q)}</b><br><span class="small muted">${hl(d.name,q)}${d.version>1?` · v${d.version}`:""}</span>${d.description?`<br><span class="small">${hl(d.description,q)}</span>`:""}${d.tags?`<br><span class="small muted">🏷 ${hl(d.tags,q)}</span>`:""}</td>
+    <td><b>${hl(d.title||d.name,q)}</b><br><span class="small muted">${hl(d.name,q)}${d.version>1?` · v${d.version}`:""}</span>${missingDocs.has(d.id)?` <span class="badge" style="background:#fdecea;color:var(--bad)">file missing from folder</span>`:""}${d.description?`<br><span class="small">${hl(d.description,q)}</span>`:""}${d.tags?`<br><span class="small muted">🏷 ${hl(d.tags,q)}</span>`:""}</td>
     ${showMatter?`<td class="small"><a style="color:var(--info);cursor:pointer" data-gom="${d.matterId}">${esc(m?m.matterNo:"?")}</a><br>${esc(c?c.name:"")}</td>`:""}
     <td class="small">${esc(d.category)}</td><td class="small">${fmtDate(d.docDate)}</td><td class="small">${fmtDT(d.uploadedAt)}<br><span class="muted">${esc(d.uploadedBy||"")}</span></td><td class="small">${fmtSize(d.size||0)}</td>
-    <td><div class="actions"><button class="btn sm" data-open="${d.id}">Open</button><button class="btn sm" data-dl="${d.id}">Save</button><button class="btn sm" data-edit="${d.id}">Edit</button><button class="btn sm danger" data-del="${d.id}">✕</button></div></td></tr>`}).join("")}</table>`;
+    <td><div class="actions"><button class="btn sm" data-open="${d.id}">Open</button><button class="btn sm" data-dl="${d.id}">Save</button>${d.diskName&&MD()?`<button class="btn sm" data-dfold="${d.id}" title="Open folder">📂</button>`:""}<button class="btn sm" data-edit="${d.id}">Edit</button><button class="btn sm danger" data-del="${d.id}">✕</button></div></td></tr>`}).join("")}</table>`;
 }
 
 function bindDocActions(){
   document.querySelectorAll("[data-gom]").forEach(b=>b.onclick=()=>{matterTab="docs";go("matter",b.dataset.gom);});
   document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openDoc(b.dataset.open,false));
   document.querySelectorAll("[data-dl]").forEach(b=>b.onclick=()=>openDoc(b.dataset.dl,true));
+  document.querySelectorAll("[data-dfold]").forEach(b=>b.onclick=async()=>{ const L=docLoc(C.docs.find(x=>x.id===b.dataset.dfold)); if(L) try{ await MD().openFolder(L.c,L.m); }catch(e){ alert(e.message); } });
   document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{ const d=C.docs.find(x=>x.id===b.dataset.edit); docEditForm(d); });
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
-    const d=C.docs.find(x=>x.id===b.dataset.del); if(!d||!confirm(`Delete document "${d.title||d.name}"?`)) return;
+    const d=C.docs.find(x=>x.id===b.dataset.del); if(!d||!confirm(`Delete document "${d.title||d.name}"?${d.diskName&&MD()?"\n\nThe file will be moved to the Recycle Bin.":""}`)) return;
+    if(d.diskName&&MD()){ const L=docLoc(d); if(L) try{ await MD().remove(L.c,L.m,d.diskName); }catch(e){ alert("Could not delete file: "+e.message); return; } }
     await del("docs",d.id); await del("files",d.id); await logAct(d.matterId,`Document deleted: ${d.title||d.name}`);
     toast("Document deleted"); render();
   });
 }
 
 async function openDoc(id,download){
+  const d0=C.docs.find(x=>x.id===id);
+  if(d0&&d0.diskName&&MD()){ const L=docLoc(d0); if(!L){ toast("Matter not found"); return; }
+    try{
+      if(!download){ await MD().open(L.c,L.m,d0.diskName); return; }
+      const buf=await MD().read(L.c,L.m,d0.diskName), url=URL.createObjectURL(new Blob([buf],{type:d0.type||"application/octet-stream"}));
+      const a=document.createElement("a"); a.href=url; a.download=d0.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }catch(e){ alert("Cannot open file: "+e.message); }
+    return; }
   const d=C.docs.find(x=>x.id===id); const f=await getOne("files",id);
   if(!d||!f){ toast("File not found"); return; }
   const blob=f.blob instanceof Blob?f.blob:new Blob([f.blob],{type:d.type||"application/octet-stream"});
@@ -608,8 +652,10 @@ function uploadForm(m,files){
       const existing=C.docs.filter(d=>d.matterId===m.id&&d.name===f.name);
       const id=uid();
       const buf=await f.arrayBuffer();
-      await put("files",{id,blob:new Blob([buf],{type:f.type||"application/octet-stream"})});
-      await put("docs",{...base,id,name:f.name,type:f.type||"",size:f.size,title:files.length===1?($("#u_title").value.trim()||f.name):f.name.replace(/\.[^.]+$/,""),version:existing.length+1,uploadedAt:nowISO()});
+      let diskName="";
+      if(MD()){ const c=clientById(m.clientId); try{ diskName=await MD().save(cfClient(c),mRef(m),f.name,buf); }catch(e){ alert(`Could not save ${f.name}: ${e.message}`); continue; } }
+      else await put("files",{id,blob:new Blob([buf],{type:f.type||"application/octet-stream"})});
+      await put("docs",{...base,id,diskName,name:f.name,type:f.type||"",size:f.size,title:files.length===1?($("#u_title").value.trim()||f.name):f.name.replace(/\.[^.]+$/,""),version:existing.length+1,uploadedAt:nowISO()});
       await logAct(m.id,`Document uploaded: ${f.name} [${base.category}]${existing.length?` — version ${existing.length+1}`:""}${by?" by "+by:""}`,m.clientId);
     }
     m.updatedAt=nowISO(); await put("matters",m);
@@ -643,6 +689,8 @@ function docEditForm(d){
   async()=>{
     const newM=$("#e_m").value, moved=newM!==d.matterId;
     const obj={...d,title:$("#e_title").value.trim()||d.name,category:$("#e_cat").value,docDate:$("#e_date").value,description:$("#e_desc").value.trim(),tags:$("#e_tags").value.trim(),matterId:newM};
+    if(moved&&d.diskName&&MD()){ const A=docLoc(d), nm=matterById(newM), nc=nm&&clientById(nm.clientId);
+      try{ obj.diskName=await MD().move(A.c,A.m,cfClient(nc),mRef(nm),d.diskName); }catch(e){ alert("Could not move file: "+e.message); return false; } }
     await put("docs",obj);
     if(moved){ await logAct(d.matterId,`Document moved out: ${obj.title} → ${matterById(newM).matterNo}`); await logAct(newM,`Document moved in: ${obj.title} from ${matterById(d.matterId)?.matterNo||"?"}`); }
     else await logAct(d.matterId,`Document details edited: ${obj.title}`);
@@ -709,7 +757,7 @@ const CF = DESKTOP ? {
 };
 function cfBox(section){
   return `<div class="cf" data-cf="${section}">
-    <div class="cf-head"><span>📎 Reference files</span>${DESKTOP?`<a class="cf-folder" data-cfdir="${section}" title="Open this folder in Windows Explorer">📂 Open folder</a>`:""}</div>
+    <div class="cf-head"><span>📎 Reference files</span>${DESKTOP?`<button class="btn sm" data-cfdir="${section}" title="Open this folder in Windows Explorer">📂 Open folder</button>`:""}</div>
     <div class="cf-drop">Drag PDF files here from your folder, or <a data-cfpick="${section}">browse…</a><input type="file" multiple accept=".pdf,application/pdf,image/*,.doc,.docx,.xls,.xlsx" hidden data-cfin="${section}"></div>
     <div class="cf-list" data-cflist="${section}"><span class="muted small">Loading…</span></div></div>`;
 }
@@ -1114,9 +1162,9 @@ async function viewSettings(){
     </div></div>
   </div>
   </div>
-  ${DESKTOP?`<div class="card"><h2>📂 Client files folder</h2><p class="small" style="margin-top:0">Reference files added under Matters, Quotations and Invoices are saved as normal files in a folder for each client, e.g. <code>C00001 - Client Name\\Quotations\\file.pdf</code>.</p>
+  ${DESKTOP?`<div class="card"><h2>📂 Client files folder</h2><p class="small" style="margin-top:0">Matter documents and reference files are saved as normal files in a folder for each client, e.g. <code>C00001 - Client Name\\Matter Documents\\ML-2026-0001 - Title\\file.pdf</code> and <code>C00001 - Client Name\\Quotations\\file.pdf</code>.</p>
     <div class="toolbar"><code id="cfBase" style="background:#f3f4f7;padding:7px 10px;border-radius:6px;flex:1">…</code><button class="btn" id="cfOpenBase">Open</button><button class="btn" id="cfChange">Change folder…</button></div>
-    <p class="small muted" style="margin:0">Tip: choose a Google Drive / OneDrive folder to keep these files backed up automatically. The .meycdb backup does not include these files.</p></div>`:""}
+    <p class="small muted" style="margin:0">Tip: choose a Google Drive / OneDrive folder to keep these files backed up automatically. The .meycdb backup includes matter documents, but not the Matters / Quotations / Invoices reference files.</p></div>`:""}
   <div class="card"><h2>💾 Backup &amp; restore</h2>
     <p class="small" style="margin-top:0">Everything — clients, matters, notes, quotations, invoices <b>and all uploaded documents</b> — is stored only on this computer. Export a backup regularly to an external drive or cloud folder (Google Drive / OneDrive). ${usage?`<br><span class="muted">Storage: ${usage}</span>`:""}</p>
     <div class="toolbar"><button class="btn gold" id="b_exp">⬇ Export full backup (.meycdb)</button><button class="btn" id="b_imp">⬆ Restore from backup…</button><input type="file" id="b_file" accept=".meycdb,.json" hidden><button class="btn" id="b_csv">Export clients &amp; matters (CSV)</button></div>
@@ -1162,10 +1210,13 @@ async function exportBackup(){
   // write files one by one into the output parts so very large backups don't need one giant string
   const parts=[JSON.stringify(data).slice(0,-1)+',"files":['];
   const files=await getAll("files"); const meta=Object.fromEntries(data.docs.map(d=>[d.id,d]));
-  for(let i=0;i<files.length;i++){
-    const f=files[i]; const t=(meta[f.id]&&meta[f.id].type)||"";
-    parts.push((i?",":"")+JSON.stringify({id:f.id,type:t,b64:await blobToB64(f.blob)}));
-  }
+  let k=0;
+  for(const f of files){ const t=(meta[f.id]&&meta[f.id].type)||"";
+    parts.push((k++?",":"")+JSON.stringify({id:f.id,type:t,b64:await blobToB64(f.blob)})); }
+  if(MD()){ let miss=0;
+    for(const d of data.docs) if(d.diskName){ const L=docLoc(d); if(!L) continue;
+      try{ const buf=await MD().read(L.c,L.m,d.diskName); parts.push((k++?",":"")+JSON.stringify({id:d.id,type:d.type||"",b64:await blobToB64(new Blob([buf]))})); }catch(e){ miss++; } }
+    if(miss) alert(miss+" document file(s) were missing from their folders and are not in this backup."); }
   parts.push("]}");
   const blob=new Blob(parts,{type:"application/json"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`MeyCDB-backup-${today()}.meycdb`; document.body.appendChild(a); a.click(); a.remove();
@@ -1180,7 +1231,13 @@ async function importBackup(file){
   const keepPw=await getSetting("adminPw",null);
   if(mode==="replace") for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices","cfiles"]) await reqP(tx(s,"readwrite").clear());
   for(const s of ["clients","matters","docs","activity","settings","quotes","invoices"]) for(const r of (data[s]||[])) await put(s,r);
-  for(const f of (data.files||[])) await put("files",{id:f.id,blob:b64ToBlob(f.b64,f.type)});
+  await loadCache();
+  for(const f of (data.files||[])){
+    const d=C.docs.find(x=>x.id===f.id);
+    if(d&&d.diskName&&MD()){ const L=docLoc(d); if(L){ try{ if(!await MD().exists(L.c,L.m,d.diskName)){ d.diskName=await MD().save(L.c,L.m,d.diskName,await b64ToBlob(f.b64).arrayBuffer()); await put("docs",d); } continue; }catch(e){} } }
+    await put("files",{id:f.id,blob:b64ToBlob(f.b64,f.type)});
+    if(d&&d.diskName&&!MD()){ delete d.diskName; await put("docs",d); }
+  }
   if(keepPw) await setSetting("adminPw",keepPw); // the backup never changes this computer's password
   await applyFirm(); toast("Backup restored"); go("dashboard");
 }
