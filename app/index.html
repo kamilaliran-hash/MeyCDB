@@ -102,6 +102,13 @@ tr.click:hover td{background:#fbf8ec}
 .form textarea{min-height:70px;resize:vertical}
 .form input:focus,.form select:focus,.form textarea:focus{outline:2px solid var(--gold2);border-color:var(--gold)}
 .req:after{content:" *";color:var(--bad)}
+.dlg-bg{position:fixed;inset:0;background:rgba(15,20,35,.45);display:none;align-items:center;justify-content:center;z-index:150}
+.dlg-bg.show{display:flex}
+.dlg{background:#fff;border-radius:12px;width:440px;max-width:92vw;padding:20px 22px 16px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
+.dlg h3{margin:0 0 10px;font-size:16px;color:var(--navy)}.dlg-msg{font-size:13.5px;line-height:1.55;color:var(--ink);max-height:50vh;overflow:auto}
+.dlg input{width:100%;margin-top:12px;padding:9px 10px;border:1px solid #cfd5df;border-radius:6px}
+.dlg-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.btn.dangerfill{background:var(--bad);border-color:var(--bad);color:#fff}
 .toast{position:fixed;bottom:20px;right:20px;background:var(--navy);color:#fff;padding:12px 18px;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,.25);z-index:99;opacity:0;transform:translateY(10px);transition:.25s;pointer-events:none}
 .toast.show{opacity:1;transform:none}
 .lock{position:fixed;inset:0;background:var(--navy);display:none;align-items:center;justify-content:center;z-index:200}
@@ -164,6 +171,7 @@ table.items input,table.items select{padding:6px 7px}
 
 <div class="modal-bg" id="modalBg"><div class="modal" id="modal"></div></div>
 <div class="toast" id="toast"></div>
+<div class="dlg-bg" id="dlgBg"></div>
 <div class="lock show" id="lock"><div class="box" id="lockBox"></div></div>
 
 <script>
@@ -173,7 +181,7 @@ table.items input,table.items select{padding:6px 7px}
    Storage: IndexedDB (documents saved as Blobs on this PC)
    ========================================================= */
 
-const APP_VERSION="1.4.0";
+const APP_VERSION="1.4.1";
 const MATTER_TYPES = ["Conveyancing","Litigation (Civil)","Litigation (Criminal)","Corporate / Commercial","Banking / Loan","Probate & Estate","Family / Divorce","Employment","Intellectual Property","Tenancy","Debt Recovery","Others"];
 const MATTER_STATUS = ["Open","In Progress","Pending","On Hold","Closed"];
 const DOC_CATEGORIES = ["Agreement / Contract","Court Filing / Pleading","Court Order / Judgment","Correspondence / Letter","Client ID / KYC","Title / Land Document","Company Document (SSM)","Evidence / Exhibit","Invoice / Receipt","Statutory Declaration / Affidavit","Notes / Memo","Others"];
@@ -398,9 +406,9 @@ async function viewClient(id){
   if($("#dirC")) $("#dirC").onclick=()=>window.meycdb.files.openFolder(cfClient(c),"");
   $("#newM").onclick=()=>matterForm(null,id);
   $("#delC").onclick=async()=>{
-    if(ms.length){ alert("This client still has "+ms.length+" matter(s). Delete or reassign those matters first."); return; }
-    if(C.quotes.some(q=>q.clientId===id)||C.invoices.some(q=>q.clientId===id)){ alert("This client has quotations / invoices. Delete those first."); return; }
-    if(!confirm("Delete client "+c.name+"? This cannot be undone.")) return;
+    if(ms.length){ uiAlert("This client still has "+ms.length+" matter(s). Delete or reassign those matters first."); return; }
+    if(C.quotes.some(q=>q.clientId===id)||C.invoices.some(q=>q.clientId===id)){ uiAlert("This client has quotations / invoices. Delete those first."); return; }
+    if(!await uiConfirm("Delete client "+c.name+"? This cannot be undone.")) return;
     await del("clients",id); await logAct("",`Client ${c.name} deleted`,id); toast("Client deleted"); go("clients");
   };
   bindRows();
@@ -466,7 +474,7 @@ function matterForm(m,presetClient){
     else { const mno=$("#f_mno").value.trim(); if(mno) obj.matterNo=mno; }
     if(!isNew&&MD()&&(old.clientId!==obj.clientId||old.matterNo!==obj.matterNo)){
       const oc=clientById(old.clientId), nc=clientById(obj.clientId);
-      try{ await MD().relocate(cfClient(oc),mRef(old),cfClient(nc),mRef(obj)); }catch(e){ alert("Matter saved, but its document folder could not be moved: "+e.message); } }
+      try{ await MD().relocate(cfClient(oc),mRef(old),cfClient(nc),mRef(obj)); }catch(e){ uiAlert("Matter saved, but its document folder could not be moved: "+e.message); } }
     await put("matters",obj);
     if(isNew) await logAct(obj.id,`Matter opened (${obj.matterNo})`,clientId);
     else {
@@ -526,7 +534,7 @@ async function viewMatter(id){
   $("#iM").onclick=()=>billForm("invoice",null,m.clientId,m.id);
   $("#printM").onclick=()=>window.print();
   $("#delM").onclick=async()=>{
-    if(!confirm(`Delete matter ${m.matterNo} and ALL ${docs.length} document(s) in it? This cannot be undone.`)) return;
+    if(!await uiConfirm(`Delete matter ${m.matterNo} and ALL ${docs.length} document(s) in it? This cannot be undone.`)) return;
     if(MD()&&c){ try{ await MD().trashFolder(cfClient(c),mRef(m)); }catch(e){} }  // whole matter folder -> Recycle Bin
     for(const d of docs){ await del("docs",d.id); await del("files",d.id); }
     for(const a of acts) await del("activity",a.id);
@@ -572,7 +580,7 @@ function drawDocsTab(m,docs){
   <div class="toolbar"><input id="dq" placeholder="Filter documents…" value="${esc(docFilter.q)}" style="width:240px"><select id="dc"><option value="">All categories</option>${opts(DOC_CATEGORIES,docFilter.cat)}</select><span class="sp"></span>${MD()?`<button class="btn" id="mdFolder" title="Open this matter's folder in Windows Explorer">📂 Open folder</button>`:""}</div>
   <div id="dlist"></div>`;
   const drop=$("#drop"), fin=$("#fileIn");
-  if($("#mdFolder")) $("#mdFolder").onclick=async()=>{ const c=clientById(m.clientId); try{ await MD().openFolder(cfClient(c),mRef(m)); }catch(e){ alert(e.message); } };
+  if($("#mdFolder")) $("#mdFolder").onclick=async()=>{ const c=clientById(m.clientId); try{ await MD().openFolder(cfClient(c),mRef(m)); }catch(e){ uiAlert(e.message); } };
   drop.onclick=()=>fin.click();
   fin.onchange=()=>{ if(fin.files.length) uploadForm(m,[...fin.files]); fin.value=""; };
   drop.ondragover=e=>{e.preventDefault();drop.classList.add("over");};
@@ -604,11 +612,11 @@ function bindDocActions(){
   document.querySelectorAll("[data-gom]").forEach(b=>b.onclick=()=>{matterTab="docs";go("matter",b.dataset.gom);});
   document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openDoc(b.dataset.open,false));
   document.querySelectorAll("[data-dl]").forEach(b=>b.onclick=()=>openDoc(b.dataset.dl,true));
-  document.querySelectorAll("[data-dfold]").forEach(b=>b.onclick=async()=>{ const L=docLoc(C.docs.find(x=>x.id===b.dataset.dfold)); if(L) try{ await MD().openFolder(L.c,L.m); }catch(e){ alert(e.message); } });
+  document.querySelectorAll("[data-dfold]").forEach(b=>b.onclick=async()=>{ const L=docLoc(C.docs.find(x=>x.id===b.dataset.dfold)); if(L) try{ await MD().openFolder(L.c,L.m); }catch(e){ uiAlert(e.message); } });
   document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{ const d=C.docs.find(x=>x.id===b.dataset.edit); docEditForm(d); });
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
-    const d=C.docs.find(x=>x.id===b.dataset.del); if(!d||!confirm(`Delete document "${d.title||d.name}"?${d.diskName&&MD()?"\n\nThe file will be moved to the Recycle Bin.":""}`)) return;
-    if(d.diskName&&MD()){ const L=docLoc(d); if(L) try{ await MD().remove(L.c,L.m,d.diskName); }catch(e){ alert("Could not delete file: "+e.message); return; } }
+    const d=C.docs.find(x=>x.id===b.dataset.del); if(!d||!await uiConfirm(`Delete document "${d.title||d.name}"?${d.diskName&&MD()?"\n\nThe file will be moved to the Recycle Bin.":""}`)) return;
+    if(d.diskName&&MD()){ const L=docLoc(d); if(L) try{ await MD().remove(L.c,L.m,d.diskName); }catch(e){ uiAlert("Could not delete file: "+e.message); return; } }
     await del("docs",d.id); await del("files",d.id); await logAct(d.matterId,`Document deleted: ${d.title||d.name}`);
     toast("Document deleted"); render();
   });
@@ -621,7 +629,7 @@ async function openDoc(id,download){
       if(!download){ await MD().open(L.c,L.m,d0.diskName); return; }
       const buf=await MD().read(L.c,L.m,d0.diskName), url=URL.createObjectURL(new Blob([buf],{type:d0.type||"application/octet-stream"}));
       const a=document.createElement("a"); a.href=url; a.download=d0.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
-    }catch(e){ alert("Cannot open file: "+e.message); }
+    }catch(e){ uiAlert("Cannot open file: "+e.message); }
     return; }
   const d=C.docs.find(x=>x.id===id); const f=await getOne("files",id);
   if(!d||!f){ toast("File not found"); return; }
@@ -653,7 +661,7 @@ function uploadForm(m,files){
       const id=uid();
       const buf=await f.arrayBuffer();
       let diskName="";
-      if(MD()){ const c=clientById(m.clientId); try{ diskName=await MD().save(cfClient(c),mRef(m),f.name,buf); }catch(e){ alert(`Could not save ${f.name}: ${e.message}`); continue; } }
+      if(MD()){ const c=clientById(m.clientId); try{ diskName=await MD().save(cfClient(c),mRef(m),f.name,buf); }catch(e){ uiAlert(`Could not save ${f.name}: ${e.message}`); continue; } }
       else await put("files",{id,blob:new Blob([buf],{type:f.type||"application/octet-stream"})});
       await put("docs",{...base,id,diskName,name:f.name,type:f.type||"",size:f.size,title:files.length===1?($("#u_title").value.trim()||f.name):f.name.replace(/\.[^.]+$/,""),version:existing.length+1,uploadedAt:nowISO()});
       await logAct(m.id,`Document uploaded: ${f.name} [${base.category}]${existing.length?` — version ${existing.length+1}`:""}${by?" by "+by:""}`,m.clientId);
@@ -690,7 +698,7 @@ function docEditForm(d){
     const newM=$("#e_m").value, moved=newM!==d.matterId;
     const obj={...d,title:$("#e_title").value.trim()||d.name,category:$("#e_cat").value,docDate:$("#e_date").value,description:$("#e_desc").value.trim(),tags:$("#e_tags").value.trim(),matterId:newM};
     if(moved&&d.diskName&&MD()){ const A=docLoc(d), nm=matterById(newM), nc=nm&&clientById(nm.clientId);
-      try{ obj.diskName=await MD().move(A.c,A.m,cfClient(nc),mRef(nm),d.diskName); }catch(e){ alert("Could not move file: "+e.message); return false; } }
+      try{ obj.diskName=await MD().move(A.c,A.m,cfClient(nc),mRef(nm),d.diskName); }catch(e){ uiAlert("Could not move file: "+e.message); return false; } }
     await put("docs",obj);
     if(moved){ await logAct(d.matterId,`Document moved out: ${obj.title} → ${matterById(newM).matterNo}`); await logAct(newM,`Document moved in: ${obj.title} from ${matterById(d.matterId)?.matterNo||"?"}`); }
     else await logAct(d.matterId,`Document details edited: ${obj.title}`);
@@ -765,19 +773,19 @@ async function cfLoad(c,section){
   const box=document.querySelector(`[data-cflist="${section}"]`); if(!box) return;
   let files=[]; try{ files=await CF.list(c,section); }catch(e){ box.innerHTML=`<span class="small" style="color:var(--bad)">Cannot read folder: ${esc(e.message)}</span>`; return; }
   box.innerHTML=files.length?files.map(f=>`<div class="cf-file" title="Click to open ${esc(f.name)}" data-cfopen="${esc(f.name)}">${fileIcon(f.name)}<div class="cf-meta"><b>${esc(f.name)}</b><span>${fmtSize(f.size)} · ${fmtDT(f.mtime)}</span></div><button class="cf-x" title="Delete file" data-cfdel="${esc(f.name)}">✕</button></div>`).join(""):`<span class="muted small">No files yet.</span>`;
-  box.querySelectorAll("[data-cfopen]").forEach(el=>el.onclick=async e=>{ if(e.target.closest("[data-cfdel]")) return; try{ await CF.open(c,section,el.dataset.cfopen); }catch(err){ alert("Cannot open file: "+err.message); } });
+  box.querySelectorAll("[data-cfopen]").forEach(el=>el.onclick=async e=>{ if(e.target.closest("[data-cfdel]")) return; try{ await CF.open(c,section,el.dataset.cfopen); }catch(err){ uiAlert("Cannot open file: "+err.message); } });
   box.querySelectorAll("[data-cfdel]").forEach(b=>b.onclick=async e=>{ e.stopPropagation(); const n=b.dataset.cfdel;
-    if(!confirm(`Delete "${n}"?${DESKTOP?"\n\nThe file will be moved to the Recycle Bin.":""}`)) return;
-    try{ await CF.remove(c,section,n); await logAct("",`${CF_SECTIONS[section]} file deleted for ${c.name}: ${n}`,c.id); toast("File deleted"); }catch(err){ alert("Cannot delete: "+err.message); }
+    if(!await uiConfirm(`Delete "${n}"?${DESKTOP?"\n\nThe file will be moved to the Recycle Bin.":""}`)) return;
+    try{ await CF.remove(c,section,n); await logAct("",`${CF_SECTIONS[section]} file deleted for ${c.name}: ${n}`,c.id); toast("File deleted"); }catch(err){ uiAlert("Cannot delete: "+err.message); }
     cfLoad(c,section); });
 }
 async function cfUpload(c,section,files){
   if(!files.length) return;
-  const big=files.filter(f=>f.size>200*1048576); if(big.length){ alert("Files over 200 MB are not allowed: "+big.map(f=>f.name).join(", ")); return; }
+  const big=files.filter(f=>f.size>200*1048576); if(big.length){ uiAlert("Files over 200 MB are not allowed: "+big.map(f=>f.name).join(", ")); return; }
   const nonPdf=files.filter(f=>!/\.pdf$/i.test(f.name));
-  if(nonPdf.length&&!confirm(`${nonPdf.map(f=>f.name).join(", ")} ${nonPdf.length>1?"are not PDFs":"is not a PDF"}. Add anyway?`)) files=files.filter(f=>/\.pdf$/i.test(f.name));
+  if(nonPdf.length&&!await uiConfirm(`${nonPdf.map(f=>f.name).join(", ")} ${nonPdf.length>1?"are not PDFs":"is not a PDF"}. Add anyway?`)) files=files.filter(f=>/\.pdf$/i.test(f.name));
   let ok=0;
-  for(const f of files){ try{ const saved=await CF.save(c,section,f); ok++; await logAct("",`${CF_SECTIONS[section]} file added for ${c.name}: ${saved}`,c.id); }catch(err){ alert(`Could not save ${f.name}: ${err.message}`); } }
+  for(const f of files){ try{ const saved=await CF.save(c,section,f); ok++; await logAct("",`${CF_SECTIONS[section]} file added for ${c.name}: ${saved}`,c.id); }catch(err){ uiAlert(`Could not save ${f.name}: ${err.message}`); } }
   if(ok) toast(`${ok} file(s) added to ${CF_SECTIONS[section]}`);
   cfLoad(c,section);
 }
@@ -979,9 +987,9 @@ async function viewBill(ref){
   $("#prnB").onclick=()=>{ const f=$("#docPrev"); f.contentWindow.focus(); f.contentWindow.print(); };
   $("#editB").onclick=()=>billForm(kind,b);
   $("#dupB").onclick=async()=>{ const n={...JSON.parse(JSON.stringify(b)),id:uid(),no:await nextBillNo(kind),date:today(),payments:[],status:K.statuses[0],createdAt:nowISO(),updatedAt:nowISO()}; delete n.fromQuoteId; await put(K.store,n); toast(`Duplicated as ${n.no}`); go("bill",`${kind}:${n.id}`); };
-  $("#delB").onclick=async()=>{ if(!confirm(`Delete ${K.label.toLowerCase()} ${b.no}? This cannot be undone.`)) return; await del(K.store,b.id); await logAct(b.matterId,`${K.label} ${b.no} deleted`,b.clientId); toast("Deleted"); billTab=kind; go("billing"); };
+  $("#delB").onclick=async()=>{ if(!await uiConfirm(`Delete ${K.label.toLowerCase()} ${b.no}? This cannot be undone.`)) return; await del(K.store,b.id); await logAct(b.matterId,`${K.label} ${b.no} deleted`,b.clientId); toast("Deleted"); billTab=kind; go("billing"); };
   if(kind==="quote") $("#toInv").onclick=async()=>{
-    if(linkedInv.length&&!confirm(`This quotation was already invoiced as ${linkedInv.map(i=>i.no).join(", ")}. Create another invoice?`)) return;
+    if(linkedInv.length&&!await uiConfirm(`This quotation was already invoiced as ${linkedInv.map(i=>i.no).join(", ")}. Create another invoice?`)) return;
     const days=Number(await getSetting("invDueDays",14)); const d=new Date(); d.setDate(d.getDate()+days);
     const inv={id:uid(),kind:"invoice",no:await nextBillNo("invoice"),clientId:b.clientId,matterId:b.matterId,subject:b.subject,date:today(),dueDate:d.toISOString().slice(0,10),items:JSON.parse(JSON.stringify(b.items)),discount:b.discount,taxOn:b.taxOn,taxRate:b.taxRate,notes:b.notes,terms:await getSetting("invTerms",""),payments:[],status:"Unpaid",fromQuoteId:b.id,createdAt:nowISO(),updatedAt:nowISO()};
     await put("invoices",inv); b.status="Accepted"; b.updatedAt=nowISO(); await put("quotes",b);
@@ -990,8 +998,8 @@ async function viewBill(ref){
   };
   if(kind==="invoice"){
     if($("#payB")) $("#payB").onclick=()=>paymentForm(b);
-    $("#cancB").onclick=async()=>{ if(st!=="Cancelled"&&!confirm(`Cancel invoice ${b.no}? It will no longer count as outstanding.`)) return; b.status=st==="Cancelled"?"Unpaid":"Cancelled"; if(b.status!=="Cancelled") b.status=invStatus(b); b.updatedAt=nowISO(); await put("invoices",b); await logAct(b.matterId,`Invoice ${b.no} ${b.status==="Cancelled"?"cancelled":"reinstated"}`,b.clientId); render(); };
-    document.querySelectorAll("[data-delpay]").forEach(x=>x.onclick=async()=>{ const p=b.payments[+x.dataset.delpay]; if(!confirm(`Remove payment of ${fmtRM(p.amount)} on ${fmtDate(p.date)}?`)) return; b.payments.splice(+x.dataset.delpay,1); b.status=invStatus(b); await put("invoices",b); await logAct(b.matterId,`Payment ${fmtRM(p.amount)} removed from ${b.no}`,b.clientId); render(); });
+    $("#cancB").onclick=async()=>{ if(st!=="Cancelled"&&!await uiConfirm(`Cancel invoice ${b.no}? It will no longer count as outstanding.`)) return; b.status=st==="Cancelled"?"Unpaid":"Cancelled"; if(b.status!=="Cancelled") b.status=invStatus(b); b.updatedAt=nowISO(); await put("invoices",b); await logAct(b.matterId,`Invoice ${b.no} ${b.status==="Cancelled"?"cancelled":"reinstated"}`,b.clientId); render(); };
+    document.querySelectorAll("[data-delpay]").forEach(x=>x.onclick=async()=>{ const p=b.payments[+x.dataset.delpay]; if(!await uiConfirm(`Remove payment of ${fmtRM(p.amount)} on ${fmtDate(p.date)}?`)) return; b.payments.splice(+x.dataset.delpay,1); b.status=invStatus(b); await put("invoices",b); await logAct(b.matterId,`Payment ${fmtRM(p.amount)} removed from ${b.no}`,b.clientId); render(); });
     document.querySelectorAll("[data-rcpt]").forEach(x=>x.onclick=async()=>{ const n=+x.dataset.rcpt; savePDF(await receiptHTML(b,n),`Receipt ${b.no.replace(/[\/\\:*?"<>|]/g,"-")}-${n+1}.pdf`); });
   }
 }
@@ -1100,11 +1108,11 @@ async function receiptHTML(inv,idx){
 }
 async function savePDF(html,filename){
   if(window.meycdb&&window.meycdb.savePDF){
-    try{ const r=await window.meycdb.savePDF(html,filename); if(r&&r.saved) toast("PDF saved: "+r.path); }catch(e){ alert("Could not save PDF: "+e.message); }
+    try{ const r=await window.meycdb.savePDF(html,filename); if(r&&r.saved) toast("PDF saved: "+r.path); }catch(e){ uiAlert("Could not save PDF: "+e.message); }
     return;
   }
   // Browser: open in a new window and use "Save as PDF" in the print dialog
-  const w=window.open("","_blank"); if(!w){ alert("Allow pop-ups to save the PDF."); return; }
+  const w=window.open("","_blank"); if(!w){ uiAlert("Allow pop-ups to save the PDF."); return; }
   w.document.open(); w.document.write(html.replace("</body>",`<script>setTimeout(()=>print(),300)<\/script></body>`)); w.document.close();
 }
 
@@ -1196,7 +1204,7 @@ async function viewSettings(){
   $("#b_imp").onclick=()=>$("#b_file").click();
   $("#b_file").onchange=e=>{ const f=e.target.files[0]; if(f) importBackup(f); e.target.value=""; };
   $("#b_csv").onclick=exportCSV;
-  $("#b_wipe").onclick=async()=>{ if(prompt('Type ERASE to delete ALL clients, matters, documents and invoices on this computer.')!=="ERASE") return; const keepPw=await getSetting("adminPw",null); for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices","cfiles"]) await reqP(tx(s,"readwrite").clear()); if(keepPw) await setSetting("adminPw",keepPw); toast("All data erased (admin password kept)"); go("dashboard"); };
+  $("#b_wipe").onclick=async()=>{ if((await uiPrompt('Type ERASE to delete ALL clients, matters, documents and invoices on this computer.',{title:"Erase all data",danger:true}))!=="ERASE") return; const keepPw=await getSetting("adminPw",null); for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices","cfiles"]) await reqP(tx(s,"readwrite").clear()); if(keepPw) await setSetting("adminPw",keepPw); toast("All data erased (admin password kept)"); go("dashboard"); };
 }
 
 function blobToB64(blob){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); }); }
@@ -1216,17 +1224,18 @@ async function exportBackup(){
   if(MD()){ let miss=0;
     for(const d of data.docs) if(d.diskName){ const L=docLoc(d); if(!L) continue;
       try{ const buf=await MD().read(L.c,L.m,d.diskName); parts.push((k++?",":"")+JSON.stringify({id:d.id,type:d.type||"",b64:await blobToB64(new Blob([buf]))})); }catch(e){ miss++; } }
-    if(miss) alert(miss+" document file(s) were missing from their folders and are not in this backup."); }
+    if(miss) uiAlert(miss+" document file(s) were missing from their folders and are not in this backup."); }
   parts.push("]}");
   const blob=new Blob(parts,{type:"application/json"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`MeyCDB-backup-${today()}.meycdb`; document.body.appendChild(a); a.click(); a.remove();
   await setSetting("lastBackup",nowISO()); toast(`Backup exported (${fmtSize(blob.size)})`); setTimeout(()=>render(),500);
 }
 async function importBackup(file){
-  let data; try{ data=JSON.parse(await file.text()); }catch(e){ alert("This file is not a valid MeyCDB backup."); return; }
-  if(data.app!=="MeyCDB"){ alert("This file is not a MeyCDB backup."); return; }
-  const mode=confirm(`Backup from ${fmtDT(data.exportedAt)}: ${data.clients.length} clients, ${data.matters.length} matters, ${data.docs.length} documents, ${(data.invoices||[]).length} invoices.\n\nOK = REPLACE all current data with this backup\nCancel = MERGE (add / update records, keep existing)`)?"replace":"merge";
-  if(mode==="replace" && !confirm("Really replace ALL current data? Current records not in the backup will be lost.")) return;
+  let data; try{ data=JSON.parse(await file.text()); }catch(e){ uiAlert("This file is not a valid MeyCDB backup."); return; }
+  if(data.app!=="MeyCDB"){ uiAlert("This file is not a MeyCDB backup."); return; }
+  const mode=await uiDialog({title:"Restore backup",msg:`Backup from ${fmtDT(data.exportedAt)}: ${data.clients.length} clients, ${data.matters.length} matters, ${data.docs.length} documents, ${(data.invoices||[]).length} invoices.\n\nReplace = delete current data and use only this backup.\nMerge = add / update records from the backup, keep existing ones.`,buttons:[{label:"Cancel",value:null},{label:"Merge",value:"merge"},{label:"Replace all",value:"replace",danger:true}]});
+  if(!mode) return;
+  if(mode==="replace" && !await uiConfirm("Really replace ALL current data? Current records not in the backup will be lost.")) return;
   toast("Restoring…");
   const keepPw=await getSetting("adminPw",null);
   if(mode==="replace") for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices","cfiles"]) await reqP(tx(s,"readwrite").clear());
@@ -1251,6 +1260,38 @@ function exportCSV(){
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`MeyCDB-clients-matters-${today()}.csv`; document.body.appendChild(a); a.click(); a.remove();
 }
 
+/* ---------------- In-app dialogs (replace native alert/confirm/prompt) ----------------
+   Native pop-ups in Electron on Windows can leave text boxes unable to receive typing,
+   so the app never uses them. */
+const dlgQueue=[]; let dlgBusy=false;
+function uiDialog(o){ return new Promise(res=>{ dlgQueue.push({o,res}); dlgNext(); }); }
+function dlgNext(){
+  if(dlgBusy||!dlgQueue.length) return; dlgBusy=true;
+  const {o,res}=dlgQueue.shift(), bg=$("#dlgBg"), prevFocus=document.activeElement;
+  const btns=o.buttons||[{label:"OK",value:true,primary:true}];
+  bg.innerHTML=`<div class="dlg" role="dialog"><h3>${esc(o.title||"MeyCDB")}</h3><div class="dlg-msg">${esc(o.msg||"").replace(/\n/g,"<br>")}</div>
+    ${o.input?`<input id="dlgIn" autocomplete="off">`:""}
+    <div class="dlg-btns">${btns.map((b,i)=>`<button class="btn ${b.danger?"dangerfill":b.primary?"primary":""}" data-dlg="${i}">${esc(b.label)}</button>`).join("")}</div></div>`;
+  bg.classList.add("show");
+  const done=v=>{ bg.classList.remove("show"); bg.innerHTML=""; document.removeEventListener("keydown",key,true); dlgBusy=false;
+    if(prevFocus&&document.contains(prevFocus)&&prevFocus.focus) try{ prevFocus.focus(); }catch(e){}
+    res(v); dlgNext(); };
+  bg.querySelectorAll("[data-dlg]").forEach(b=>b.onclick=()=>{ const v=btns[+b.dataset.dlg].value; done(o.input&&v===true?$("#dlgIn").value:v); });
+  const def=btns.findIndex(b=>b.primary||b.danger), cancel=o.cancelValue!==undefined?o.cancelValue:(btns.length>1?(o.input?null:false):true);
+  const key=e=>{ if(e.key==="Escape"){ e.preventDefault(); e.stopPropagation(); done(cancel); }
+    else if(e.key==="Enter"&&def>=0){ e.preventDefault(); e.stopPropagation(); bg.querySelector(`[data-dlg="${def}"]`).click(); } };
+  document.addEventListener("keydown",key,true);
+  const f=o.input?$("#dlgIn"):bg.querySelector(`[data-dlg="${Math.max(def,0)}"]`); if(f) f.focus();
+}
+const uiAlert=(msg,o={})=>uiDialog({title:o.title||"MeyCDB",msg});
+const uiConfirm=(msg,o={})=>uiDialog({title:o.title||"Please confirm",msg,buttons:[{label:"Cancel",value:false},{label:o.ok||"OK",value:true,danger:/delete|remove|cancel invoice|erase|replace/i.test(msg)&&!o.ok,primary:true}]});
+const uiPrompt=(msg,o={})=>uiDialog({title:o.title||"MeyCDB",msg,input:true,buttons:[{label:"Cancel",value:null},{label:"OK",value:true,primary:!o.danger,danger:!!o.danger}]});
+// When the window comes back (from a PDF viewer, Explorer, a file picker…), put the cursor back where it was.
+let lastField=null;
+document.addEventListener("focusin",e=>{ if(e.target.matches&&e.target.matches("input,textarea,select")) lastField=e.target; });
+window.addEventListener("focus",()=>{ setTimeout(()=>{ const a=document.activeElement;
+  if((!a||a===document.body)&&lastField&&document.contains(lastField)&&lastField.offsetParent) try{ lastField.focus(); }catch(e){} },50); });
+
 /* ---------------- Modal ---------------- */
 function openModal(title,body,onSave,saveLabel="Save"){
   $("#modal").style.width="";
@@ -1258,10 +1299,10 @@ function openModal(title,body,onSave,saveLabel="Save"){
   $("#modalBg").classList.add("show");
   const close=()=>$("#modalBg").classList.remove("show");
   $("#mdlClose").onclick=close; $("#mdlCancel").onclick=close;
-  $("#mdlSave").onclick=async()=>{ const b=$("#mdlSave"); b.disabled=true; try{ const r=await onSave(); if(r!==false) close(); }catch(e){ console.error(e); alert("Error: "+e.message); } b.disabled=false; };
+  $("#mdlSave").onclick=async()=>{ const b=$("#mdlSave"); b.disabled=true; try{ const r=await onSave(); if(r!==false) close(); }catch(e){ console.error(e); uiAlert("Error: "+e.message); } b.disabled=false; };
   const first=$("#modal .body input:not([disabled]),#modal .body select"); if(first) setTimeout(()=>first.focus(),50);
 }
-document.addEventListener("keydown",e=>{ if(e.key==="Escape") $("#modalBg").classList.remove("show"); });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&!dlgBusy) $("#modalBg").classList.remove("show"); });
 
 /* ---------------- Start ---------------- */
 async function applyFirm(){ const f=await getSetting("firmName",""); $("#firmNameSide").textContent=f||"Law Firm Client Database"; document.title=(f?f+" — ":"")+"MeyCDB"; }

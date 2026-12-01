@@ -18,6 +18,9 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, "app", "index.html"));
   win.once("ready-to-show", () => { win.show(); win.focus(); });
+  // Windows: after another app / file dialog had focus, make sure keystrokes go to the page again.
+  win.on("focus", () => { if (!win.webContents.isFocused()) win.webContents.focus(); });
+  win.on("restore", () => win.webContents.focus());
 
   // Open PDFs/images (blob: URLs) in a child viewer window; external links in the browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -42,6 +45,7 @@ ipcMain.handle("save-pdf", async (_e, { html, filename }) => {
       title: "Save PDF", defaultPath: path.join(app.getPath("documents"), filename || "document.pdf"),
       filters: [{ name: "PDF", extensions: ["pdf"] }]
     });
+    win.webContents.focus();
     if (res.canceled || !res.filePath) return { saved: false };
     fs.writeFileSync(res.filePath, pdf);
     shell.openPath(res.filePath);
@@ -85,6 +89,7 @@ function filePath(client, section, name) {
 ipcMain.handle("cf-base", () => baseDir());
 ipcMain.handle("cf-choose-base", async () => {
   const r = await dialog.showOpenDialog(win, { title: "Choose folder for client files", defaultPath: baseDir(), properties: ["openDirectory", "createDirectory"] });
+  win.webContents.focus();
   if (r.canceled || !r.filePaths[0]) return null;
   const c = readCfg(); c.clientFilesDir = r.filePaths[0]; writeCfg(c);
   return baseDir();
