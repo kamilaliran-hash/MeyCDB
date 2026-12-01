@@ -119,6 +119,9 @@ tr.click:hover td{background:#fbf8ec}
 .lock .err{color:var(--bad);font-size:12.5px;min-height:18px;margin-top:10px}
 .lock .warn{background:#fff8e1;border:1px solid #f0dc9a;color:#7a5d00;border-radius:8px;padding:9px 11px;font-size:11.5px;text-align:left;margin:4px 0 10px;line-height:1.45}
 .lock .meter{height:4px;border-radius:2px;background:#e3e6ec;margin:-4px 0 10px;overflow:hidden}.lock .meter i{display:block;height:100%;width:0;transition:.2s}
+.lock .firm{margin:14px -6px 4px;padding:12px 10px;background:#f7f4e8;border:1px solid #eadfb4;border-radius:10px}
+.lock .firm img{max-height:56px;max-width:200px;display:block;margin:0 auto 6px}
+.lock .firm .fn{font-size:16px;font-weight:700;color:var(--navy);line-height:1.3}
 .lock .by{margin-top:14px;font-size:11px;color:#9aa3b5}
 .hl{background:#fff1a8;border-radius:2px}
 .actions{display:flex;gap:6px;justify-content:flex-end}
@@ -170,7 +173,7 @@ table.items input,table.items select{padding:6px 7px}
    Storage: IndexedDB (documents saved as Blobs on this PC)
    ========================================================= */
 
-const APP_VERSION="1.3.0";
+const APP_VERSION="1.3.1";
 const MATTER_TYPES = ["Conveyancing","Litigation (Civil)","Litigation (Criminal)","Corporate / Commercial","Banking / Loan","Probate & Estate","Family / Divorce","Employment","Intellectual Property","Tenancy","Debt Recovery","Others"];
 const MATTER_STATUS = ["Open","In Progress","Pending","On Hold","Closed"];
 const DOC_CATEGORIES = ["Agreement / Contract","Court Filing / Pleading","Court Order / Judgment","Correspondence / Letter","Client ID / KYC","Title / Land Document","Company Document (SSM)","Evidence / Exhibit","Invoice / Receipt","Statutory Declaration / Affidavit","Notes / Memo","Others"];
@@ -1194,11 +1197,11 @@ function exportCSV(){
 /* ---------------- Modal ---------------- */
 function openModal(title,body,onSave,saveLabel="Save"){
   $("#modal").style.width="";
-  $("#modal").innerHTML=`<header><h3>${esc(title)}</h3><button class="btn sm" id="mx">✕</button></header><div class="body">${body}</div><footer><button class="btn" id="mc">Cancel</button><button class="btn primary" id="ms">${esc(saveLabel)}</button></footer>`;
+  $("#modal").innerHTML=`<header><h3>${esc(title)}</h3><button class="btn sm" id="mdlClose">✕</button></header><div class="body">${body}</div><footer><button class="btn" id="mdlCancel">Cancel</button><button class="btn primary" id="mdlSave">${esc(saveLabel)}</button></footer>`;
   $("#modalBg").classList.add("show");
   const close=()=>$("#modalBg").classList.remove("show");
-  $("#mx").onclick=close; $("#mc").onclick=close;
-  $("#ms").onclick=async()=>{ const b=$("#ms"); b.disabled=true; try{ const r=await onSave(); if(r!==false) close(); }catch(e){ console.error(e); alert("Error: "+e.message); } b.disabled=false; };
+  $("#mdlClose").onclick=close; $("#mdlCancel").onclick=close;
+  $("#mdlSave").onclick=async()=>{ const b=$("#mdlSave"); b.disabled=true; try{ const r=await onSave(); if(r!==false) close(); }catch(e){ console.error(e); alert("Error: "+e.message); } b.disabled=false; };
   const first=$("#modal .body input:not([disabled]),#modal .body select"); if(first) setTimeout(()=>first.focus(),50);
 }
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") $("#modalBg").classList.remove("show"); });
@@ -1236,12 +1239,13 @@ async function showLock(){
   unlocked=false;
   $("#view").innerHTML=""; $("#modalBg").classList.remove("show");
   $("#lock").classList.add("show");
-  const rec=await getSetting("adminPw",null), firm=await getSetting("firmName","");
+  const rec=await getSetting("adminPw",null), firm=await getSetting("firmName",""), logo=await getSetting("firmLogo","");
+  const firmBlock=firm||logo?`<div class="firm">${logo?`<img src="${logo}" alt="">`:""}${firm?`<div class="fn">${esc(firm)}</div>`:""}</div>`:"";
   const box=$("#lockBox");
   if(!rec||!rec.hash){
     // ---- First time: create the admin password ----
     box.innerHTML=`<div class="logo" style="margin:0 auto;width:60px;height:60px;font-size:15px;border-radius:12px">MCDB</div>
-      <h3>Welcome to MeyCDB</h3><div class="sub">First time setup — create the admin password.<br>It will be required every time the app is opened.</div>
+      ${firmBlock}<h3>Welcome to MeyCDB</h3><div class="sub">First time setup — create the admin password.<br>It will be required every time the app is opened.</div>
       <div class="fld"><label>Admin password (min. 6 characters)</label><input id="pw1" type="password" autocomplete="new-password">${eyeBtn("pw1")}</div>
       <div class="meter"><i id="pwMeter"></i></div>
       <div class="fld"><label>Confirm password</label><input id="pw2" type="password" autocomplete="new-password">${eyeBtn("pw2")}</div>
@@ -1256,7 +1260,7 @@ async function showLock(){
   } else {
     // ---- Login ----
     box.innerHTML=`<div class="logo" style="margin:0 auto;width:60px;height:60px;font-size:15px;border-radius:12px">MCDB</div>
-      <h3>MeyCDB</h3><div class="sub">${firm?esc(firm)+"<br>":""}Enter the admin password to continue</div>
+      ${firmBlock}<h3>MeyCDB</h3><div class="sub">Enter the admin password to continue</div>
       <div class="fld"><label>Admin password</label><input id="pwIn" type="password" autocomplete="current-password">${eyeBtn("pwIn")}</div>
       <button class="btn primary go" id="pwGo">Unlock</button>
       <div class="err" id="pwErr"></div><div class="by">MeyCDB v${APP_VERSION} · Developer: Kamil</div>`;

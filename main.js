@@ -12,10 +12,12 @@ function createWindow() {
     width: 1300, height: 820, minWidth: 900, minHeight: 600,
     title: "MeyCDB",
     icon: path.join(__dirname, "build", "icon.png"),
-    backgroundColor: "#f4f5f8",
+    backgroundColor: "#14213d",   // matches the login screen, so no white flash
+    show: false,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, "preload.js") }
   });
   win.loadFile(path.join(__dirname, "app", "index.html"));
+  win.once("ready-to-show", () => { win.show(); win.focus(); });
 
   // Open PDFs/images (blob: URLs) in a child viewer window; external links in the browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
