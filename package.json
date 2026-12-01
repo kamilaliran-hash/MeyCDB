@@ -1,7 +1,7 @@
 {
   "name": "meycdb",
   "productName": "MeyCDB",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Offline client, matter and document records for law firms",
   "author": "Kamil",
   "main": "main.js",

@@ -95,8 +95,20 @@ tr.click:hover td{background:#fbf8ec}
 .toast.show{opacity:1;transform:none}
 .lock{position:fixed;inset:0;background:var(--navy);display:none;align-items:center;justify-content:center;z-index:200}
 .lock.show{display:flex}
-.lock .box{background:#fff;border-radius:12px;padding:30px;width:340px;text-align:center}
-.lock input{width:100%;padding:10px;border:1px solid #cfd5df;border-radius:6px;margin:14px 0;text-align:center;font-size:18px;letter-spacing:4px}
+.lock{background:linear-gradient(135deg,#14213d 0%,#1d2d50 60%,#2a3a63 100%)}
+.lock .box{background:#fff;border-radius:14px;padding:32px 30px 26px;width:380px;text-align:center;box-shadow:0 25px 60px rgba(0,0,0,.35)}
+.lock h3{margin:14px 0 2px;font-size:19px;color:var(--navy)}
+.lock .sub{color:var(--muted);font-size:12.5px;margin-bottom:16px;line-height:1.5}
+.lock .fld{position:relative;margin:0 0 10px;text-align:left}
+.lock .fld label{display:block;font-size:11.5px;color:var(--muted);font-weight:600;margin-bottom:4px}
+.lock .fld input{width:100%;padding:11px 40px 11px 12px;border:1px solid #cfd5df;border-radius:8px;font-size:15px}
+.lock .fld input:focus{outline:2px solid var(--gold2);border-color:var(--gold)}
+.lock .eye{position:absolute;right:8px;bottom:7px;border:0;background:none;cursor:pointer;font-size:16px;opacity:.6}
+.lock .go{width:100%;justify-content:center;padding:11px;margin-top:6px;font-size:15px}
+.lock .err{color:var(--bad);font-size:12.5px;min-height:18px;margin-top:10px}
+.lock .warn{background:#fff8e1;border:1px solid #f0dc9a;color:#7a5d00;border-radius:8px;padding:9px 11px;font-size:11.5px;text-align:left;margin:4px 0 10px;line-height:1.45}
+.lock .meter{height:4px;border-radius:2px;background:#e3e6ec;margin:-4px 0 10px;overflow:hidden}.lock .meter i{display:block;height:100%;width:0;transition:.2s}
+.lock .by{margin-top:14px;font-size:11px;color:#9aa3b5}
 .hl{background:#fff1a8;border-radius:2px}
 .actions{display:flex;gap:6px;justify-content:flex-end}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
@@ -124,6 +136,7 @@ table.items input,table.items select{padding:6px 7px}
       <a data-view="billing"><span class="ic">🧾</span><span class="t">Quotations &amp; Invoices</span></a>
       <a data-view="settings"><span class="ic">⚙</span><span class="t">Settings &amp; Backup</span></a>
     </nav>
+    <a id="lockNow" style="display:flex;align-items:center;gap:10px;padding:10px 20px;color:#cfd5e6;cursor:pointer;border-top:1px solid rgba(255,255,255,.08)"><span class="ic">🔒</span><span class="t">Lock app</span></a>
     <div class="side-foot">Data stored offline on this computer.<br>Back up regularly.<br><span style="color:#c9a227">Developer: Kamil</span></div>
   </aside>
   <main>
@@ -137,13 +150,7 @@ table.items input,table.items select{padding:6px 7px}
 
 <div class="modal-bg" id="modalBg"><div class="modal" id="modal"></div></div>
 <div class="toast" id="toast"></div>
-<div class="lock" id="lock"><div class="box">
-  <div class="logo" style="margin:0 auto;width:56px;height:56px;font-size:15px">MCDB</div>
-  <h3 style="margin:12px 0 0">MeyCDB is locked</h3>
-  <input id="pinIn" type="password" placeholder="PIN" autocomplete="off">
-  <button class="btn primary" style="width:100%;justify-content:center" id="pinBtn">Unlock</button>
-  <div id="pinErr" class="small" style="color:var(--bad);margin-top:8px"></div>
-</div></div>
+<div class="lock show" id="lock"><div class="box" id="lockBox"></div></div>
 
 <script>
 "use strict";
@@ -152,7 +159,7 @@ table.items input,table.items select{padding:6px 7px}
    Storage: IndexedDB (documents saved as Blobs on this PC)
    ========================================================= */
 
-const APP_VERSION="1.1.0";
+const APP_VERSION="1.2.0";
 const MATTER_TYPES = ["Conveyancing","Litigation (Civil)","Litigation (Criminal)","Corporate / Commercial","Banking / Loan","Probate & Estate","Family / Divorce","Employment","Intellectual Property","Tenancy","Debt Recovery","Others"];
 const MATTER_STATUS = ["Open","In Progress","Pending","On Hold","Closed"];
 const DOC_CATEGORIES = ["Agreement / Contract","Court Filing / Pleading","Court Order / Judgment","Correspondence / Letter","Client ID / KYC","Title / Land Document","Company Document (SSM)","Evidence / Exhibit","Invoice / Receipt","Statutory Declaration / Affidavit","Notes / Memo","Others"];
@@ -239,6 +246,7 @@ $("#gq").addEventListener("keydown",e=>{ if(e.key==="Enter"){ go("search"); } })
 $("#gq").addEventListener("input",()=>{ if($("#gq").value.trim().length>=2) { route={view:"search",id:null}; render(true); } });
 
 async function render(keepFocus){
+  if(!unlocked) return;
   document.querySelectorAll("#nav a").forEach(a=>a.classList.toggle("active",a.dataset.view===route.view || (route.view==="client"&&a.dataset.view==="clients") || (route.view==="matter"&&a.dataset.view==="matters") || (route.view==="bill"&&a.dataset.view==="billing")));
   const V={dashboard:viewDashboard,clients:viewClients,client:viewClient,matters:viewMatters,matter:viewMatter,documents:viewDocuments,settings:viewSettings,search:viewSearch,billing:viewBilling,bill:viewBill}[route.view]||viewDashboard;
   await loadCache();
@@ -976,7 +984,7 @@ async function savePDF(html,filename){
 async function viewSettings(){
   setTitle("Settings & Backup");
   const g=async(k,d="")=>esc(await getSetting(k,d));
-  const pin=await getSetting("pinHash",""), logo=await getSetting("firmLogo",""), prefix=await getSetting("matterPrefix","ML");
+  const logo=await getSetting("firmLogo",""), prefix=await getSetting("matterPrefix","ML");
   let usage=""; try{ if(navigator.storage&&navigator.storage.estimate){ const e=await navigator.storage.estimate(); usage=`${fmtSize(e.usage||0)} used of approx. ${fmtSize(e.quota||0)} available`; } }catch(e){}
   $("#view").innerHTML=`
   <div class="card"><h2>🏛 Firm details &amp; letterhead <span class="small muted" style="font-weight:400">— printed on quotations, invoices &amp; receipts</span></h2>
@@ -1008,9 +1016,14 @@ async function viewSettings(){
     <div style="margin-top:12px"><button class="btn primary" id="s_save">Save settings</button></div>
   </div>
   <div class="grid2">
-  <div class="card"><h2>🔒 PIN lock</h2>
-    <p class="small muted" style="margin-top:0">${pin?"A PIN is set. MeyCDB asks for it each time it opens.":"No PIN set. Anyone using this computer can open MeyCDB."} The PIN stops casual access; for real protection also keep Windows locked with a password and the disk encrypted (BitLocker).</p>
-    <div class="form"><div><label>New PIN (4+ digits)</label><input id="s_pin" type="password" autocomplete="new-password"></div><div style="align-self:end;display:flex;gap:8px"><button class="btn primary" id="s_pinset">${pin?"Change":"Set"} PIN</button>${pin?`<button class="btn danger" id="s_pinclr">Remove</button>`:""}</div></div>
+  <div class="card"><h2>🔑 Admin password</h2>
+    <p class="small muted" style="margin-top:0">MeyCDB asks for this password every time it opens. Last changed: ${fmtDT((await getSetting("adminPw",{})).changedAt)}</p>
+    <div class="form">
+      <div class="full"><label>Current password</label><input id="s_cur" type="password" autocomplete="current-password"></div>
+      <div><label>New password (min. 6 characters)</label><input id="s_new" type="password" autocomplete="new-password"></div>
+      <div><label>Confirm new password</label><input id="s_new2" type="password" autocomplete="new-password"></div>
+      <div class="full"><button class="btn primary" id="s_chpw">Change password</button></div>
+    </div>
   </div>
   <div class="card"><h2>ℹ About</h2>
     <div class="about"><div class="logo">MCDB</div><div>
@@ -1038,13 +1051,18 @@ async function viewSettings(){
   $("#s_logoBtn").onclick=()=>$("#s_logo").click();
   $("#s_logo").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; if(f.size>1.5*1048576){ toast("Logo too large (max 1.5 MB)"); return; } const r=new FileReader(); r.onload=async()=>{ await setSetting("firmLogo",r.result); toast("Logo saved"); render(); }; r.readAsDataURL(f); };
   if($("#s_logoClr")) $("#s_logoClr").onclick=async()=>{ await setSetting("firmLogo",""); render(); };
-  $("#s_pinset").onclick=async()=>{ const p=$("#s_pin").value.trim(); if(!/^\d{4,}$/.test(p)){ toast("PIN must be 4 or more digits"); return; } await setSetting("pinHash",await sha256("meycdb:"+p)); toast("PIN set"); render(); };
-  if($("#s_pinclr")) $("#s_pinclr").onclick=async()=>{ if(confirm("Remove PIN lock?")){ await setSetting("pinHash",""); toast("PIN removed"); render(); } };
+  $("#s_chpw").onclick=async()=>{
+    const cur=$("#s_cur").value, n1=$("#s_new").value, n2=$("#s_new2").value;
+    if(!await checkPassword(cur)){ toast("Current password is wrong"); $("#s_cur").select(); return; }
+    const err=pwProblem(n1,n2); if(err){ toast(err); return; }
+    if(n1===cur){ toast("New password is the same as the current one"); return; }
+    await savePassword(n1); toast("Password changed"); render();
+  };
   $("#b_exp").onclick=exportBackup;
   $("#b_imp").onclick=()=>$("#b_file").click();
   $("#b_file").onchange=e=>{ const f=e.target.files[0]; if(f) importBackup(f); e.target.value=""; };
   $("#b_csv").onclick=exportCSV;
-  $("#b_wipe").onclick=async()=>{ if(prompt('Type ERASE to delete ALL clients, matters, documents and invoices on this computer.')!=="ERASE") return; for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices"]) await reqP(tx(s,"readwrite").clear()); toast("All data erased"); go("dashboard"); };
+  $("#b_wipe").onclick=async()=>{ if(prompt('Type ERASE to delete ALL clients, matters, documents and invoices on this computer.')!=="ERASE") return; const keepPw=await getSetting("adminPw",null); for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices"]) await reqP(tx(s,"readwrite").clear()); if(keepPw) await setSetting("adminPw",keepPw); toast("All data erased (admin password kept)"); go("dashboard"); };
 }
 
 function blobToB64(blob){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); }); }
@@ -1054,6 +1072,7 @@ async function exportBackup(){
   toast("Preparing backup…");
   const data={app:"MeyCDB",version:1,exportedAt:nowISO()};
   for(const s of ["clients","matters","docs","activity","settings","quotes","invoices"]) data[s]=await getAll(s);
+  data.settings=data.settings.filter(x=>x.key!=="adminPw"&&x.key!=="pinHash");
   // write files one by one into the output parts so very large backups don't need one giant string
   const parts=[JSON.stringify(data).slice(0,-1)+',"files":['];
   const files=await getAll("files"); const meta=Object.fromEntries(data.docs.map(d=>[d.id,d]));
@@ -1072,9 +1091,11 @@ async function importBackup(file){
   const mode=confirm(`Backup from ${fmtDT(data.exportedAt)}: ${data.clients.length} clients, ${data.matters.length} matters, ${data.docs.length} documents, ${(data.invoices||[]).length} invoices.\n\nOK = REPLACE all current data with this backup\nCancel = MERGE (add / update records, keep existing)`)?"replace":"merge";
   if(mode==="replace" && !confirm("Really replace ALL current data? Current records not in the backup will be lost.")) return;
   toast("Restoring…");
+  const keepPw=await getSetting("adminPw",null);
   if(mode==="replace") for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices"]) await reqP(tx(s,"readwrite").clear());
   for(const s of ["clients","matters","docs","activity","settings","quotes","invoices"]) for(const r of (data[s]||[])) await put(s,r);
   for(const f of (data.files||[])) await put("files",{id:f.id,blob:b64ToBlob(f.b64,f.type)});
+  if(keepPw) await setSetting("adminPw",keepPw); // the backup never changes this computer's password
   await applyFirm(); toast("Backup restored"); go("dashboard");
 }
 function csvRow(a){ return a.map(v=>{ v=String(v??""); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(","); }
@@ -1101,16 +1122,83 @@ document.addEventListener("keydown",e=>{ if(e.key==="Escape") $("#modalBg").clas
 
 /* ---------------- Start ---------------- */
 async function applyFirm(){ const f=await getSetting("firmName",""); $("#firmNameSide").textContent=f||"Law Firm Client Database"; document.title=(f?f+" — ":"")+"MeyCDB"; }
+/* ---------------- Admin password ---------------- */
+const PW_ITER=200000;
+const hex = buf => [...new Uint8Array(buf)].map(x=>x.toString(16).padStart(2,"0")).join("");
+async function pbkdf2(pw,saltHex,iter){
+  const salt=new Uint8Array(saltHex.match(/../g).map(h=>parseInt(h,16)));
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveBits"]);
+  return hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:iter,hash:"SHA-256"},key,256));
+}
+async function savePassword(pw){
+  const salt=hex(crypto.getRandomValues(new Uint8Array(16)));
+  await setSetting("adminPw",{salt,iter:PW_ITER,hash:await pbkdf2(pw,salt,PW_ITER),changedAt:nowISO()});
+  await setSetting("pinHash","");
+}
+async function checkPassword(pw){
+  const rec=await getSetting("adminPw",null); if(!rec||!rec.hash) return false;
+  return (await pbkdf2(pw,rec.salt,rec.iter))===rec.hash;
+}
+function pwProblem(a,b){
+  if(a.length<6) return "Password must be at least 6 characters";
+  if(a!==b) return "Passwords do not match";
+  return "";
+}
+function pwStrength(p){ let s=0; if(p.length>=6)s++; if(p.length>=10)s++; if(/[A-Z]/.test(p)&&/[a-z]/.test(p))s++; if(/\d/.test(p))s++; if(/[^A-Za-z0-9]/.test(p))s++; return s; }
+const eyeBtn = id => `<button type="button" class="eye" tabindex="-1" data-eye="${id}" title="Show / hide">👁</button>`;
+let unlocked=false, failCount=0, lockUntil=0;
+function bindEyes(){ document.querySelectorAll("[data-eye]").forEach(b=>b.onclick=()=>{ const i=document.getElementById(b.dataset.eye); i.type=i.type==="password"?"text":"password"; }); }
+
+async function showLock(){
+  unlocked=false;
+  $("#view").innerHTML=""; $("#modalBg").classList.remove("show");
+  $("#lock").classList.add("show");
+  const rec=await getSetting("adminPw",null), firm=await getSetting("firmName","");
+  const box=$("#lockBox");
+  if(!rec||!rec.hash){
+    // ---- First time: create the admin password ----
+    box.innerHTML=`<div class="logo" style="margin:0 auto;width:60px;height:60px;font-size:15px;border-radius:12px">MCDB</div>
+      <h3>Welcome to MeyCDB</h3><div class="sub">First time setup — create the admin password.<br>It will be required every time the app is opened.</div>
+      <div class="fld"><label>Admin password (min. 6 characters)</label><input id="pw1" type="password" autocomplete="new-password">${eyeBtn("pw1")}</div>
+      <div class="meter"><i id="pwMeter"></i></div>
+      <div class="fld"><label>Confirm password</label><input id="pw2" type="password" autocomplete="new-password">${eyeBtn("pw2")}</div>
+      <div class="warn">⚠ Keep this password safe. There is <b>no way to recover it</b> — if it is forgotten, the records in this app cannot be opened.</div>
+      <button class="btn primary go" id="pwGo">Create password &amp; continue</button>
+      <div class="err" id="pwErr"></div><div class="by">MeyCDB v${APP_VERSION} · Developer: Kamil</div>`;
+    bindEyes(); $("#pw1").focus();
+    $("#pw1").oninput=()=>{ const v=pwStrength($("#pw1").value), c=["#c0392b","#c0392b","#e67e22","#d4ac0d","#27ae60","#1f8a4c"][v]; $("#pwMeter").style.width=(v*20)+"%"; $("#pwMeter").style.background=c; };
+    const go=async()=>{ const e=pwProblem($("#pw1").value,$("#pw2").value); if(e){ $("#pwErr").textContent=e; return; }
+      $("#pwGo").disabled=true; await savePassword($("#pw1").value); unlock(); toast("Admin password created"); };
+    $("#pwGo").onclick=go; $("#pw2").onkeydown=e=>{ if(e.key==="Enter") go(); }; $("#pw1").onkeydown=e=>{ if(e.key==="Enter") $("#pw2").focus(); };
+  } else {
+    // ---- Login ----
+    box.innerHTML=`<div class="logo" style="margin:0 auto;width:60px;height:60px;font-size:15px;border-radius:12px">MCDB</div>
+      <h3>MeyCDB</h3><div class="sub">${firm?esc(firm)+"<br>":""}Enter the admin password to continue</div>
+      <div class="fld"><label>Admin password</label><input id="pwIn" type="password" autocomplete="current-password">${eyeBtn("pwIn")}</div>
+      <button class="btn primary go" id="pwGo">Unlock</button>
+      <div class="err" id="pwErr"></div><div class="by">MeyCDB v${APP_VERSION} · Developer: Kamil</div>`;
+    bindEyes(); $("#pwIn").focus();
+    const go=async()=>{
+      const wait=Math.ceil((lockUntil-Date.now())/1000); if(wait>0){ $("#pwErr").textContent=`Too many attempts. Try again in ${wait}s.`; return; }
+      $("#pwGo").disabled=true;
+      const ok=await checkPassword($("#pwIn").value);
+      $("#pwGo").disabled=false;
+      if(ok){ failCount=0; unlock(); return; }
+      failCount++; $("#pwIn").select();
+      if(failCount>=5){ lockUntil=Date.now()+30000; failCount=0; $("#pwErr").textContent="Too many wrong attempts. Please wait 30 seconds."; }
+      else $("#pwErr").textContent=`Wrong password (${5-failCount} attempt${5-failCount>1?"s":""} left)`;
+    };
+    $("#pwGo").onclick=go; $("#pwIn").onkeydown=e=>{ if(e.key==="Enter") go(); };
+  }
+}
+function unlock(){ unlocked=true; $("#lock").classList.remove("show"); $("#lockBox").innerHTML=""; render(); }
+
 async function start(){
   try{ await openDB(); }catch(e){ document.body.innerHTML="<p style='padding:30px'>Could not open local database: "+esc(e.message)+"</p>"; return; }
   try{ if(navigator.storage&&navigator.storage.persist) await navigator.storage.persist(); }catch(e){}
   await applyFirm();
-  const pin=await getSetting("pinHash","");
-  if(pin){
-    $("#lock").classList.add("show"); $("#pinIn").focus();
-    const tryPin=async()=>{ if(await sha256("meycdb:"+$("#pinIn").value)===pin){ $("#lock").classList.remove("show"); $("#pinIn").value=""; render(); } else { $("#pinErr").textContent="Wrong PIN"; $("#pinIn").select(); } };
-    $("#pinBtn").onclick=tryPin; $("#pinIn").onkeydown=e=>{ if(e.key==="Enter") tryPin(); };
-  } else render();
+  $("#lockNow").onclick=()=>showLock();
+  showLock();
 }
 start();
 </script>

@@ -14,7 +14,8 @@ Offline client, matter/job, document and billing database for law firms.
 - **Quotations** per client (optionally linked to a matter): professional fees + disbursements, discount, Service Tax (SST, default 8%), validity date, status, one-click **Convert to Invoice**
 - **Invoices**: auto numbering (INV/2026/0001), due dates, record payments (partial or full), Paid/Partially Paid/Overdue tracking, receipts per payment
 - **PDF export** of quotations, (tax) invoices and official receipts on your firm letterhead (logo, address, SST no., bank details, amount in words)
-- PIN lock, full backup/restore (.meycdb file includes all documents), CSV export, print
+- **Admin password**: created on first launch, required every time the app opens, changeable in Settings; Lock button in the sidebar; 30-second lockout after 5 wrong attempts
+- full backup/restore (.meycdb file includes all documents), CSV export, print
 
 ## Use straight away
 Open `app/index.html` in Chrome or Edge. Data is saved in that browser on that PC.
