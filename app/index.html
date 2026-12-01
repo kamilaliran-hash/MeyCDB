@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeyCDB — Client &amp; Matter Records</title>
+<style>
+:root{
+  --navy:#14213d; --navy2:#1d2d50; --gold:#c9a227; --gold2:#e6c65c;
+  --bg:#f4f5f8; --card:#fff; --ink:#1b1f2a; --muted:#6b7280; --line:#e3e6ec;
+  --ok:#1f8a4c; --warn:#b7791f; --bad:#c0392b; --info:#2b6cb0;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg);font-size:14px}
+button,input,select,textarea{font:inherit}
+.app{display:flex;height:100vh}
+aside{width:220px;background:var(--navy);color:#cfd6e6;display:flex;flex-direction:column;flex-shrink:0}
+.brand{display:flex;align-items:center;gap:10px;padding:18px 16px;border-bottom:1px solid rgba(255,255,255,.08)}
+.logo{width:40px;height:40px;border-radius:8px;background:var(--gold);color:var(--navy);display:grid;place-items:center;font-weight:800;font-size:11px;letter-spacing:0}
+.brand b{color:#fff;font-size:16px;display:block}
+.brand small{font-size:11px;color:#9aa6c0}
+nav{padding:10px 8px;flex:1}
+nav a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:6px;color:#cfd6e6;text-decoration:none;cursor:pointer;margin-bottom:2px}
+nav a:hover{background:var(--navy2)}
+nav a.active{background:var(--gold);color:var(--navy);font-weight:600}
+nav a .ic{width:18px;text-align:center}
+.side-foot{padding:12px 16px;font-size:11px;color:#8090b0;border-top:1px solid rgba(255,255,255,.08)}
+main{flex:1;overflow:auto;display:flex;flex-direction:column}
+header.top{display:flex;align-items:center;gap:12px;padding:14px 24px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header.top h1{font-size:18px;margin:0;flex:1}
+.gsearch{position:relative}
+.gsearch input{width:320px;padding:8px 12px 8px 32px;border:1px solid var(--line);border-radius:6px;background:#f8f9fb}
+.gsearch span{position:absolute;left:10px;top:8px;color:var(--muted)}
+.content{padding:22px 24px;flex:1}
+.btn{border:1px solid var(--line);background:#fff;padding:8px 14px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{background:#f3f4f7}
+.btn.primary{background:var(--navy);color:#fff;border-color:var(--navy)}
+.btn.primary:hover{background:var(--navy2)}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:var(--navy);font-weight:600}
+.btn.danger{color:var(--bad);border-color:#f0c4bf}
+.btn.danger:hover{background:#fdf0ee}
+.btn.sm{padding:4px 9px;font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:18px}
+.card h2{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+.card h2 .sp{flex:1}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;border-left:4px solid var(--gold)}
+.stat .n{font-size:26px;font-weight:700;color:var(--navy)}
+.stat .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);background:#fafbfc;font-weight:600}
+tr.click{cursor:pointer}
+tr.click:hover td{background:#fbf8ec}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600;background:#eef1f6;color:#3d4a63}
+.b-Open{background:#e6f0fb;color:var(--info)}
+.b-In.Progress,.b-InProgress{background:#fff4e0;color:var(--warn)}
+.b-Pending{background:#f4ecfb;color:#7b3fb0}
+.b-Closed{background:#e8f5ee;color:var(--ok)}
+.b-OnHold{background:#f1f1f1;color:#666}
+.toolbar{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.toolbar input,.toolbar select{padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.toolbar .sp{flex:1}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;font-size:13px}
+.kv div:nth-child(odd){color:var(--muted)}
+.crumb{font-size:12px;color:var(--muted);margin-bottom:10px}
+.crumb a{color:var(--info);cursor:pointer;text-decoration:none}
+.drop{border:2px dashed #c7cdd9;border-radius:10px;padding:22px;text-align:center;color:var(--muted);cursor:pointer;background:#fafbfc;margin-bottom:12px}
+.drop.over{border-color:var(--gold);background:#fdf8e6;color:var(--navy)}
+.filetype{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:6px;font-size:10px;font-weight:700;color:#fff;background:#7a869a}
+.ft-pdf{background:#d9453b}.ft-doc{background:#2b5797}.ft-xls{background:#1e7145}.ft-img{background:#8e44ad}.ft-ppt{background:#d24726}.ft-zip{background:#6d5d3d}
+.timeline{list-style:none;margin:0;padding:0}
+.timeline li{padding:8px 0 8px 18px;border-left:2px solid var(--line);position:relative;font-size:13px}
+.timeline li:before{content:"";position:absolute;left:-6px;top:12px;width:10px;height:10px;border-radius:50%;background:var(--gold)}
+.timeline .t{font-size:11px;color:var(--muted)}
+.empty{text-align:center;color:var(--muted);padding:28px}
+.modal-bg{position:fixed;inset:0;background:rgba(15,20,35,.5);display:none;align-items:flex-start;justify-content:center;z-index:50;overflow:auto;padding:40px 10px}
+.modal-bg.show{display:flex}
+.modal{background:#fff;border-radius:12px;width:640px;max-width:100%;box-shadow:0 20px 50px rgba(0,0,0,.3)}
+.modal header{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center}
+.modal header h3{margin:0;font-size:16px;flex:1}
+.modal .body{padding:18px 20px}
+.modal footer{padding:14px 20px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+.form .full{grid-column:1/-1}
+.form label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px;font-weight:600}
+.form input,.form select,.form textarea{width:100%;padding:8px 10px;border:1px solid #cfd5df;border-radius:6px;background:#fff}
+.form textarea{min-height:70px;resize:vertical}
+.form input:focus,.form select:focus,.form textarea:focus{outline:2px solid var(--gold2);border-color:var(--gold)}
+.req:after{content:" *";color:var(--bad)}
+.toast{position:fixed;bottom:20px;right:20px;background:var(--navy);color:#fff;padding:12px 18px;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,.25);z-index:99;opacity:0;transform:translateY(10px);transition:.25s;pointer-events:none}
+.toast.show{opacity:1;transform:none}
+.lock{position:fixed;inset:0;background:var(--navy);display:none;align-items:center;justify-content:center;z-index:200}
+.lock.show{display:flex}
+.lock .box{background:#fff;border-radius:12px;padding:30px;width:340px;text-align:center}
+.lock input{width:100%;padding:10px;border:1px solid #cfd5df;border-radius:6px;margin:14px 0;text-align:center;font-size:18px;letter-spacing:4px}
+.hl{background:#fff1a8;border-radius:2px}
+.actions{display:flex;gap:6px;justify-content:flex-end}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs a{padding:8px 14px;cursor:pointer;border-bottom:2px solid transparent;color:var(--muted)}
+.tabs a.active{border-color:var(--gold);color:var(--navy);font-weight:600}
+@media(max-width:900px){aside{width:64px}.brand div,nav a span.t,.side-foot{display:none}.stats{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}.gsearch input{width:180px}}
+@media print{aside,header.top,.btn,.drop{display:none!important}.content{padding:0}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><div class="logo">MCDB</div><div><b>MeyCDB</b><small id="firmNameSide">Law Firm Client Database</small></div></div>
+    <nav id="nav">
+      <a data-view="dashboard"><span class="ic">▦</span><span class="t">Dashboard</span></a>
+      <a data-view="clients"><span class="ic">👤</span><span class="t">Clients</span></a>
+      <a data-view="matters"><span class="ic">⚖</span><span class="t">Matters / Jobs</span></a>
+      <a data-view="documents"><span class="ic">📄</span><span class="t">Documents</span></a>
+      <a data-view="settings"><span class="ic">⚙</span><span class="t">Settings &amp; Backup</span></a>
+    </nav>
+    <div class="side-foot">Data stored offline on this computer.<br>Back up regularly.</div>
+  </aside>
+  <main>
+    <header class="top">
+      <h1 id="pageTitle">Dashboard</h1>
+      <div class="gsearch"><span>🔍</span><input id="gq" placeholder="Search clients, matters, documents…"></div>
+    </header>
+    <div class="content" id="view"></div>
+  </main>
+</div>
+
+<div class="modal-bg" id="modalBg"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+<div class="lock" id="lock"><div class="box">
+  <div class="logo" style="margin:0 auto;width:56px;height:56px;font-size:15px">MCDB</div>
+  <h3 style="margin:12px 0 0">MeyCDB is locked</h3>
+  <input id="pinIn" type="password" placeholder="PIN" autocomplete="off">
+  <button class="btn primary" style="width:100%;justify-content:center" id="pinBtn">Unlock</button>
+  <div id="pinErr" class="small" style="color:var(--bad);margin-top:8px"></div>
+</div></div>
+
+<script>
+"use strict";
+/* =========================================================
+   MeyCDB — offline client / matter / document tracker
+   Storage: IndexedDB (documents saved as Blobs on this PC)
+   ========================================================= */
+
+const MATTER_TYPES = ["Conveyancing","Litigation (Civil)","Litigation (Criminal)","Corporate / Commercial","Banking / Loan","Probate & Estate","Family / Divorce","Employment","Intellectual Property","Tenancy","Debt Recovery","Others"];
+const MATTER_STATUS = ["Open","In Progress","Pending","On Hold","Closed"];
+const DOC_CATEGORIES = ["Agreement / Contract","Court Filing / Pleading","Court Order / Judgment","Correspondence / Letter","Client ID / KYC","Title / Land Document","Company Document (SSM)","Evidence / Exhibit","Invoice / Receipt","Statutory Declaration / Affidavit","Notes / Memo","Others"];
+
+/* ---------------- IndexedDB layer ---------------- */
+const DB_NAME = "meycdb", DB_VER = 1;
+let db;
+function openDB(){
+  return new Promise((res,rej)=>{
+    const r = indexedDB.open(DB_NAME, DB_VER);
+    r.onupgradeneeded = e=>{
+      const d = e.target.result;
+      if(!d.objectStoreNames.contains("clients")) d.createObjectStore("clients",{keyPath:"id"});
+      if(!d.objectStoreNames.contains("matters")){ const s=d.createObjectStore("matters",{keyPath:"id"}); s.createIndex("clientId","clientId"); }
+      if(!d.objectStoreNames.contains("docs")){ const s=d.createObjectStore("docs",{keyPath:"id"}); s.createIndex("matterId","matterId"); }
+      if(!d.objectStoreNames.contains("files")) d.createObjectStore("files",{keyPath:"id"}); // blob store, separate so listing is fast
+      if(!d.objectStoreNames.contains("activity")){ const s=d.createObjectStore("activity",{keyPath:"id"}); s.createIndex("matterId","matterId"); }
+      if(!d.objectStoreNames.contains("settings")) d.createObjectStore("settings",{keyPath:"key"});
+    };
+    r.onsuccess = ()=>{ db=r.result; res(db); };
+    r.onerror = ()=>rej(r.error);
+  });
+}
+function tx(store, mode="readonly"){ return db.transaction(store, mode).objectStore(store); }
+function reqP(r){ return new Promise((res,rej)=>{ r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+const getAll = s => reqP(tx(s).getAll());
+const getOne = (s,id) => reqP(tx(s).get(id));
+const put = (s,obj) => reqP(tx(s,"readwrite").put(obj));
+const del = (s,id) => reqP(tx(s,"readwrite").delete(id));
+const byIndex = (s,idx,val) => reqP(tx(s).index(idx).getAll(val));
+async function getSetting(k,def){ const r=await getOne("settings",k); return r?r.value:def; }
+const setSetting = (k,v) => put("settings",{key:k,value:v});
+
+/* ---------------- helpers ---------------- */
+const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const nowISO = () => new Date().toISOString();
+const today = () => new Date().toISOString().slice(0,10);
+const $ = s => document.querySelector(s);
+function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtDate(d){ if(!d) return "—"; const x=new Date(d); return isNaN(x)?esc(d):x.toLocaleDateString("en-MY",{day:"2-digit",month:"short",year:"numeric"}); }
+function fmtDT(d){ if(!d) return "—"; const x=new Date(d); return x.toLocaleString("en-MY",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}); }
+function fmtSize(b){ if(b<1024) return b+" B"; if(b<1048576) return (b/1024).toFixed(1)+" KB"; return (b/1048576).toFixed(1)+" MB"; }
+function fmtRM(n){ if(n===""||n==null||isNaN(n)) return "—"; return "RM "+Number(n).toLocaleString("en-MY",{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function badge(st){ return `<span class="badge b-${esc(String(st).replace(/\s/g,""))}">${esc(st)}</span>`; }
+function fileExt(n){ const m=/\.([a-z0-9]+)$/i.exec(n||""); return m?m[1].toLowerCase():""; }
+function fileIcon(n){
+  const e=fileExt(n); let c="";
+  if(e==="pdf") c="ft-pdf"; else if(["doc","docx","rtf","odt"].includes(e)) c="ft-doc";
+  else if(["xls","xlsx","csv","ods"].includes(e)) c="ft-xls"; else if(["jpg","jpeg","png","gif","bmp","webp","tif","tiff","heic"].includes(e)) c="ft-img";
+  else if(["ppt","pptx"].includes(e)) c="ft-ppt"; else if(["zip","rar","7z"].includes(e)) c="ft-zip";
+  return `<span class="filetype ${c}">${esc((e||"FILE").slice(0,4).toUpperCase())}</span>`;
+}
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),2400); }
+function opts(list,sel){ return list.map(v=>`<option ${v===sel?"selected":""}>${esc(v)}</option>`).join(""); }
+function hl(text,q){ const s=esc(text); if(!q) return s; const re=new RegExp("("+q.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+")","ig"); return s.replace(re,'<span class="hl">$1</span>'); }
+async function sha256(t){ const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); }
+
+/* ---------------- data cache ---------------- */
+let C={clients:[],matters:[],docs:[]};
+async function loadCache(){ [C.clients,C.matters,C.docs]=await Promise.all([getAll("clients"),getAll("matters"),getAll("docs")]); }
+const clientById = id => C.clients.find(c=>c.id===id);
+const matterById = id => C.matters.find(m=>m.id===id);
+async function logAct(matterId,text,clientId){ await put("activity",{id:uid(),matterId:matterId||"",clientId:clientId||"",text,at:nowISO()}); }
+
+async function nextMatterNo(){
+  const prefix = await getSetting("matterPrefix","ML");
+  const yr = new Date().getFullYear();
+  let seq = await getSetting("seq_"+yr,0); seq++;
+  await setSetting("seq_"+yr,seq);
+  return `${prefix}/${yr}/${String(seq).padStart(4,"0")}`;
+}
+async function nextClientNo(){
+  let seq = await getSetting("clientSeq",0); seq++; await setSetting("clientSeq",seq);
+  return "C"+String(seq).padStart(5,"0");
+}
+
+/* ---------------- router ---------------- */
+let route={view:"dashboard",id:null};
+function go(view,id=null){ route={view,id}; render(); $("main").scrollTop=0; }
+document.getElementById("nav").addEventListener("click",e=>{ const a=e.target.closest("a[data-view]"); if(a) go(a.dataset.view); });
+$("#gq").addEventListener("keydown",e=>{ if(e.key==="Enter"){ go("search"); } });
+$("#gq").addEventListener("input",()=>{ if($("#gq").value.trim().length>=2) { route={view:"search",id:null}; render(true); } });
+
+async function render(keepFocus){
+  document.querySelectorAll("#nav a").forEach(a=>a.classList.toggle("active",a.dataset.view===route.view || (route.view==="client"&&a.dataset.view==="clients") || (route.view==="matter"&&a.dataset.view==="matters")));
+  const V={dashboard:viewDashboard,clients:viewClients,client:viewClient,matters:viewMatters,matter:viewMatter,documents:viewDocuments,settings:viewSettings,search:viewSearch}[route.view]||viewDashboard;
+  await loadCache();
+  await V(route.id);
+  if(keepFocus) $("#gq").focus();
+}
+const setTitle = t => $("#pageTitle").textContent=t;
+
+/* ---------------- Dashboard ---------------- */
+async function viewDashboard(){
+  setTitle("Dashboard");
+  const open=C.matters.filter(m=>m.status!=="Closed");
+  const recentDocs=[...C.docs].sort((a,b)=>b.uploadedAt.localeCompare(a.uploadedAt)).slice(0,8);
+  const upcoming=C.matters.filter(m=>m.nextDate && m.status!=="Closed" && m.nextDate>=today()).sort((a,b)=>a.nextDate.localeCompare(b.nextDate)).slice(0,8);
+  $("#view").innerHTML=`
+  <div class="stats">
+    <div class="stat"><div class="n">${C.clients.length}</div><div class="l">Clients</div></div>
+    <div class="stat"><div class="n">${open.length}</div><div class="l">Active Matters</div></div>
+    <div class="stat"><div class="n">${C.matters.filter(m=>m.status==="Closed").length}</div><div class="l">Closed Matters</div></div>
+    <div class="stat"><div class="n">${C.docs.length}</div><div class="l">Documents</div></div>
+  </div>
+  <div class="toolbar"><button class="btn primary" id="dNewClient">＋ New Client</button><button class="btn gold" id="dNewMatter">＋ New Matter / Job</button></div>
+  <div class="grid2">
+    <div class="card"><h2>📅 Upcoming dates (hearing / deadline)</h2>
+      ${upcoming.length?`<table><tr><th>Date</th><th>Matter</th><th>Event</th></tr>${upcoming.map(m=>`<tr class="click" data-m="${m.id}"><td>${fmtDate(m.nextDate)}</td><td><b>${esc(m.matterNo)}</b><br><span class="small muted">${esc(m.title)}</span></td><td class="small">${esc(m.nextEvent||"")}</td></tr>`).join("")}</table>`:`<div class="empty">No upcoming dates.</div>`}
+    </div>
+    <div class="card"><h2>📄 Recently uploaded documents</h2>
+      ${recentDocs.length?`<table>${recentDocs.map(d=>{const m=matterById(d.matterId);return `<tr class="click" data-m="${d.matterId}"><td style="width:40px">${fileIcon(d.name)}</td><td><b>${esc(d.title||d.name)}</b><br><span class="small muted">${esc(m?m.matterNo:"")} · ${esc(d.category)}</span></td><td class="small muted">${fmtDT(d.uploadedAt)}</td></tr>`}).join("")}</table>`:`<div class="empty">No documents yet.</div>`}
+    </div>
+  </div>
+  <div class="card"><h2>⚖ Active matters</h2>${matterTable(open.slice().sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||"")).slice(0,10))}</div>`;
+  $("#dNewClient").onclick=()=>clientForm();
+  $("#dNewMatter").onclick=()=>matterForm();
+  bindRows();
+}
+function bindRows(){
+  document.querySelectorAll("tr[data-m]").forEach(r=>r.onclick=e=>{ if(e.target.closest("button")) return; go("matter",r.dataset.m); });
+  document.querySelectorAll("tr[data-c]").forEach(r=>r.onclick=e=>{ if(e.target.closest("button")) return; go("client",r.dataset.c); });
+}
+function matterTable(list){
+  if(!list.length) return `<div class="empty">No matters found.</div>`;
+  return `<table><tr><th>Matter No.</th><th>Title</th><th>Client</th><th>Type</th><th>Status</th><th>Docs</th><th>Opened</th></tr>
+  ${list.map(m=>{const c=clientById(m.clientId);return `<tr class="click" data-m="${m.id}"><td><b>${esc(m.matterNo)}</b></td><td>${esc(m.title)}</td><td>${esc(c?c.name:"—")}</td><td class="small">${esc(m.type)}</td><td>${badge(m.status)}</td><td>${C.docs.filter(d=>d.matterId===m.id).length}</td><td class="small">${fmtDate(m.openedDate)}</td></tr>`}).join("")}</table>`;
+}
+
+/* ---------------- Clients ---------------- */
+let clientFilter="";
+async function viewClients(){
+  setTitle("Clients");
+  $("#view").innerHTML=`<div class="toolbar"><input id="cf" placeholder="Filter clients by name, IC, phone…" value="${esc(clientFilter)}" style="width:300px"><span class="sp"></span><button class="btn primary" id="newC">＋ New Client</button></div><div class="card" id="clist"></div>`;
+  const draw=()=>{
+    const q=clientFilter.toLowerCase();
+    const list=C.clients.filter(c=>!q||[c.name,c.idNo,c.phone,c.email,c.clientNo,c.company].join(" ").toLowerCase().includes(q)).sort((a,b)=>a.name.localeCompare(b.name));
+    $("#clist").innerHTML=list.length?`<table><tr><th>Client No.</th><th>Name</th><th>Type</th><th>IC / Reg. No.</th><th>Phone</th><th>Matters</th></tr>${list.map(c=>`<tr class="click" data-c="${c.id}"><td>${esc(c.clientNo)}</td><td><b>${esc(c.name)}</b>${c.company?`<br><span class="small muted">${esc(c.company)}</span>`:""}</td><td class="small">${esc(c.kind)}</td><td>${esc(c.idNo)}</td><td>${esc(c.phone)}</td><td>${C.matters.filter(m=>m.clientId===c.id).length}</td></tr>`).join("")}</table>`:`<div class="empty">No clients yet. Click <b>＋ New Client</b> to add one.</div>`;
+    bindRows();
+  };
+  draw();
+  $("#cf").oninput=e=>{clientFilter=e.target.value;draw();};
+  $("#newC").onclick=()=>clientForm();
+}
+
+function clientForm(c){
+  const isNew=!c; c=c||{kind:"Individual"};
+  openModal(isNew?"New Client":"Edit Client",`
+  <div class="form">
+    <div><label class="req">Client type</label><select id="f_kind">${opts(["Individual","Company","Organisation / Society","Government"],c.kind)}</select></div>
+    <div><label>Client No.</label><input id="f_no" value="${esc(c.clientNo||"(auto)")}" disabled></div>
+    <div class="full"><label class="req">Full name (as per IC / company name)</label><input id="f_name" value="${esc(c.name)}"></div>
+    <div><label>IC / Passport / SSM Reg. No.</label><input id="f_id" value="${esc(c.idNo)}"></div>
+    <div><label>Company / Employer</label><input id="f_comp" value="${esc(c.company)}"></div>
+    <div><label>Phone</label><input id="f_phone" value="${esc(c.phone)}"></div>
+    <div><label>Email</label><input id="f_email" type="email" value="${esc(c.email)}"></div>
+    <div class="full"><label>Address</label><textarea id="f_addr">${esc(c.address)}</textarea></div>
+    <div><label>Contact person (for companies)</label><input id="f_cp" value="${esc(c.contactPerson)}"></div>
+    <div><label>Referred by</label><input id="f_ref" value="${esc(c.referredBy)}"></div>
+    <div class="full"><label>Notes</label><textarea id="f_notes">${esc(c.notes)}</textarea></div>
+  </div>`,
+  async()=>{
+    const name=$("#f_name").value.trim(); if(!name){ toast("Client name is required"); return false; }
+    const obj={...c,kind:$("#f_kind").value,name,idNo:$("#f_id").value.trim(),company:$("#f_comp").value.trim(),phone:$("#f_phone").value.trim(),email:$("#f_email").value.trim(),address:$("#f_addr").value.trim(),contactPerson:$("#f_cp").value.trim(),referredBy:$("#f_ref").value.trim(),notes:$("#f_notes").value.trim(),updatedAt:nowISO()};
+    if(isNew){ obj.id=uid(); obj.clientNo=await nextClientNo(); obj.createdAt=nowISO(); }
+    await put("clients",obj);
+    await logAct("",isNew?`Client ${obj.name} (${obj.clientNo}) created`:`Client ${obj.name} updated`,obj.id);
+    toast(isNew?"Client saved":"Client updated");
+    if(isNew) go("client",obj.id); else render();
+  });
+}
+
+async function viewClient(id){
+  const c=clientById(id); if(!c){ go("clients"); return; }
+  setTitle(c.name);
+  const ms=C.matters.filter(m=>m.clientId===id).sort((a,b)=>(b.openedDate||"").localeCompare(a.openedDate||""));
+  const docs=C.docs.filter(d=>ms.some(m=>m.id===d.matterId));
+  $("#view").innerHTML=`
+  <div class="crumb"><a data-go="clients">Clients</a> › ${esc(c.name)}</div>
+  <div class="grid2">
+    <div class="card"><h2>👤 Client details<span class="sp"></span><button class="btn sm" id="editC">Edit</button><button class="btn sm danger" id="delC">Delete</button></h2>
+      <div class="kv">
+        <div>Client No.</div><div><b>${esc(c.clientNo)}</b></div>
+        <div>Type</div><div>${esc(c.kind)}</div>
+        <div>IC / Reg. No.</div><div>${esc(c.idNo)||"—"}</div>
+        <div>Company</div><div>${esc(c.company)||"—"}</div>
+        <div>Phone</div><div>${esc(c.phone)||"—"}</div>
+        <div>Email</div><div>${esc(c.email)||"—"}</div>
+        <div>Address</div><div style="white-space:pre-line">${esc(c.address)||"—"}</div>
+        <div>Contact person</div><div>${esc(c.contactPerson)||"—"}</div>
+        <div>Referred by</div><div>${esc(c.referredBy)||"—"}</div>
+        <div>Notes</div><div style="white-space:pre-line">${esc(c.notes)||"—"}</div>
+        <div>Created</div><div class="small">${fmtDT(c.createdAt)}</div>
+      </div>
+    </div>
+    <div class="card"><h2>📊 Summary</h2>
+      <div class="kv">
+        <div>Total matters</div><div><b>${ms.length}</b></div>
+        <div>Active</div><div>${ms.filter(m=>m.status!=="Closed").length}</div>
+        <div>Closed</div><div>${ms.filter(m=>m.status==="Closed").length}</div>
+        <div>Documents</div><div>${docs.length} (${fmtSize(docs.reduce((s,d)=>s+(d.size||0),0))})</div>
+        <div>Total fees quoted</div><div>${fmtRM(ms.reduce((s,m)=>s+(Number(m.fee)||0),0))}</div>
+      </div>
+    </div>
+  </div>
+  <div class="card"><h2>⚖ Matters / jobs for this client<span class="sp"></span><button class="btn gold sm" id="newM">＋ New Matter</button></h2>${matterTable(ms)}</div>`;
+  $("[data-go]").onclick=()=>go("clients");
+  $("#editC").onclick=()=>clientForm(c);
+  $("#newM").onclick=()=>matterForm(null,id);
+  $("#delC").onclick=async()=>{
+    if(ms.length){ alert("This client still has "+ms.length+" matter(s). Delete or reassign those matters first."); return; }
+    if(!confirm("Delete client "+c.name+"? This cannot be undone.")) return;
+    await del("clients",id); await logAct("",`Client ${c.name} deleted`,id); toast("Client deleted"); go("clients");
+  };
+  bindRows();
+}
+
+/* ---------------- Matters ---------------- */
+let mFilter={q:"",status:"",type:""};
+async function viewMatters(){
+  setTitle("Matters / Jobs");
+  $("#view").innerHTML=`<div class="toolbar">
+    <input id="mq" placeholder="Filter by matter no., title, case no…" value="${esc(mFilter.q)}" style="width:280px">
+    <select id="ms"><option value="">All status</option>${opts(MATTER_STATUS,mFilter.status)}</select>
+    <select id="mt"><option value="">All types</option>${opts(MATTER_TYPES,mFilter.type)}</select>
+    <span class="sp"></span><button class="btn gold" id="newM">＋ New Matter / Job</button></div><div class="card" id="mlist"></div>`;
+  const draw=()=>{
+    const q=mFilter.q.toLowerCase();
+    const list=C.matters.filter(m=>{ const c=clientById(m.clientId);
+      return (!mFilter.status||m.status===mFilter.status)&&(!mFilter.type||m.type===mFilter.type)&&(!q||[m.matterNo,m.title,m.caseNo,m.opposingParty,m.lawyer,m.court,c&&c.name].join(" ").toLowerCase().includes(q)); })
+      .sort((a,b)=>(b.matterNo||"").localeCompare(a.matterNo||""));
+    $("#mlist").innerHTML=matterTable(list); bindRows();
+  };
+  draw();
+  $("#mq").oninput=e=>{mFilter.q=e.target.value;draw();};
+  $("#ms").onchange=e=>{mFilter.status=e.target.value;draw();};
+  $("#mt").onchange=e=>{mFilter.type=e.target.value;draw();};
+  $("#newM").onclick=()=>matterForm();
+}
+
+function matterForm(m,presetClient){
+  const isNew=!m; m=m||{status:"Open",openedDate:today(),clientId:presetClient||"",type:MATTER_TYPES[0]};
+  if(!C.clients.length){ toast("Add a client first"); clientForm(); return; }
+  const clientOpts=C.clients.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(c=>`<option value="${c.id}" ${c.id===m.clientId?"selected":""}>${esc(c.name)} (${esc(c.clientNo)})</option>`).join("");
+  openModal(isNew?"New Matter / Job":"Edit Matter",`
+  <div class="form">
+    <div class="full"><label class="req">Client</label><select id="f_client"><option value="">— select client —</option>${clientOpts}</select></div>
+    <div><label>Matter No.</label><input id="f_mno" value="${esc(m.matterNo||"(auto)")}" ${isNew?"disabled":""}></div>
+    <div><label>Our ref / file no.</label><input id="f_ref" value="${esc(m.fileRef)}"></div>
+    <div class="full"><label class="req">Matter title / job description</label><input id="f_title" value="${esc(m.title)}" placeholder="e.g. Purchase of No. 12, Jalan Mawar, Shah Alam"></div>
+    <div><label class="req">Matter type</label><select id="f_type">${opts(MATTER_TYPES,m.type)}</select></div>
+    <div><label>Status</label><select id="f_status">${opts(MATTER_STATUS,m.status)}</select></div>
+    <div><label>Lawyer in charge</label><input id="f_lawyer" value="${esc(m.lawyer)}"></div>
+    <div><label>Clerk / staff</label><input id="f_clerk" value="${esc(m.clerk)}"></div>
+    <div><label>Opposing / other party</label><input id="f_opp" value="${esc(m.opposingParty)}"></div>
+    <div><label>Opposing counsel</label><input id="f_oppc" value="${esc(m.opposingCounsel)}"></div>
+    <div><label>Court / land office / agency</label><input id="f_court" value="${esc(m.court)}"></div>
+    <div><label>Case / suit / title no.</label><input id="f_case" value="${esc(m.caseNo)}"></div>
+    <div><label>Date opened</label><input id="f_open" type="date" value="${esc(m.openedDate)}"></div>
+    <div><label>Date closed</label><input id="f_close" type="date" value="${esc(m.closedDate)}"></div>
+    <div><label>Next date (hearing / deadline)</label><input id="f_next" type="date" value="${esc(m.nextDate)}"></div>
+    <div><label>Next event</label><input id="f_nexte" value="${esc(m.nextEvent)}" placeholder="e.g. Case management, completion date"></div>
+    <div><label>Professional fee (RM)</label><input id="f_fee" type="number" step="0.01" value="${esc(m.fee)}"></div>
+    <div><label>Amount received (RM)</label><input id="f_paid" type="number" step="0.01" value="${esc(m.paid)}"></div>
+    <div class="full"><label>Notes</label><textarea id="f_notes">${esc(m.notes)}</textarea></div>
+  </div>`,
+  async()=>{
+    const clientId=$("#f_client").value, title=$("#f_title").value.trim();
+    if(!clientId){ toast("Please select a client"); return false; }
+    if(!title){ toast("Matter title is required"); return false; }
+    const old={...m};
+    const obj={...m,clientId,title,fileRef:$("#f_ref").value.trim(),type:$("#f_type").value,status:$("#f_status").value,lawyer:$("#f_lawyer").value.trim(),clerk:$("#f_clerk").value.trim(),opposingParty:$("#f_opp").value.trim(),opposingCounsel:$("#f_oppc").value.trim(),court:$("#f_court").value.trim(),caseNo:$("#f_case").value.trim(),openedDate:$("#f_open").value,closedDate:$("#f_close").value,nextDate:$("#f_next").value,nextEvent:$("#f_nexte").value.trim(),fee:$("#f_fee").value,paid:$("#f_paid").value,notes:$("#f_notes").value.trim(),updatedAt:nowISO()};
+    if(obj.status==="Closed"&&!obj.closedDate) obj.closedDate=today();
+    if(isNew){ obj.id=uid(); obj.matterNo=await nextMatterNo(); obj.createdAt=nowISO(); }
+    else { const mno=$("#f_mno").value.trim(); if(mno) obj.matterNo=mno; }
+    await put("matters",obj);
+    if(isNew) await logAct(obj.id,`Matter opened (${obj.matterNo})`,clientId);
+    else {
+      const ch=[];
+      if(old.status!==obj.status) ch.push(`status ${old.status} → ${obj.status}`);
+      if(old.nextDate!==obj.nextDate&&obj.nextDate) ch.push(`next date set to ${fmtDate(obj.nextDate)}${obj.nextEvent?" ("+obj.nextEvent+")":""}`);
+      if(old.clientId!==obj.clientId) ch.push(`client changed`);
+      await logAct(obj.id,"Matter updated"+(ch.length?": "+ch.join("; "):""),clientId);
+    }
+    toast(isNew?"Matter created":"Matter updated");
+    if(isNew) go("matter",obj.id); else render();
+  });
+}
+
+let matterTab="docs", docFilter={q:"",cat:""};
+async function viewMatter(id){
+  const m=matterById(id); if(!m){ go("matters"); return; }
+  const c=clientById(m.clientId);
+  setTitle(m.matterNo);
+  const docs=C.docs.filter(d=>d.matterId===id);
+  const acts=(await byIndex("activity","matterId",id)).sort((a,b)=>b.at.localeCompare(a.at));
+  const bal=(Number(m.fee)||0)-(Number(m.paid)||0);
+  $("#view").innerHTML=`
+  <div class="crumb"><a id="cr1">Matters</a> › ${c?`<a id="cr2">${esc(c.name)}</a> › `:""}${esc(m.matterNo)}</div>
+  <div class="card">
+    <h2>⚖ ${esc(m.title)} ${badge(m.status)}<span class="sp"></span><button class="btn sm" id="editM">Edit</button><button class="btn sm" id="printM">Print</button><button class="btn sm danger" id="delM">Delete</button></h2>
+    <div class="grid2">
+      <div class="kv">
+        <div>Matter No.</div><div><b>${esc(m.matterNo)}</b>${m.fileRef?` <span class="muted small">(ref: ${esc(m.fileRef)})</span>`:""}</div>
+        <div>Client</div><div>${c?`<a style="color:var(--info);cursor:pointer" id="toC">${esc(c.name)}</a> <span class="small muted">${esc(c.clientNo)}</span>`:"—"}</div>
+        <div>Type</div><div>${esc(m.type)}</div>
+        <div>Lawyer / clerk</div><div>${esc(m.lawyer)||"—"} / ${esc(m.clerk)||"—"}</div>
+        <div>Other party</div><div>${esc(m.opposingParty)||"—"}</div>
+        <div>Opposing counsel</div><div>${esc(m.opposingCounsel)||"—"}</div>
+        <div>Court / agency</div><div>${esc(m.court)||"—"}</div>
+        <div>Case / title no.</div><div>${esc(m.caseNo)||"—"}</div>
+      </div>
+      <div class="kv">
+        <div>Opened</div><div>${fmtDate(m.openedDate)}</div>
+        <div>Closed</div><div>${fmtDate(m.closedDate)}</div>
+        <div>Next date</div><div>${m.nextDate?`<b>${fmtDate(m.nextDate)}</b> ${esc(m.nextEvent)}`:"—"}</div>
+        <div>Professional fee</div><div>${fmtRM(m.fee)}</div>
+        <div>Received</div><div>${fmtRM(m.paid)}</div>
+        <div>Balance</div><div style="color:${bal>0?"var(--bad)":"var(--ok)"};font-weight:600">${m.fee?fmtRM(bal):"—"}</div>
+        <div>Notes</div><div style="white-space:pre-line">${esc(m.notes)||"—"}</div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="tabs"><a data-tab="docs" class="${matterTab==="docs"?"active":""}">📄 Documents (${docs.length})</a><a data-tab="act" class="${matterTab==="act"?"active":""}">🕘 Activity & notes (${acts.length})</a></div>
+    <div id="tabBody"></div>
+  </div>`;
+  $("#cr1").onclick=()=>go("matters");
+  if(c){ $("#cr2").onclick=()=>go("client",c.id); $("#toC").onclick=()=>go("client",c.id); }
+  $("#editM").onclick=()=>matterForm(m);
+  $("#printM").onclick=()=>window.print();
+  $("#delM").onclick=async()=>{
+    if(!confirm(`Delete matter ${m.matterNo} and ALL ${docs.length} document(s) in it? This cannot be undone.`)) return;
+    for(const d of docs){ await del("docs",d.id); await del("files",d.id); }
+    for(const a of acts) await del("activity",a.id);
+    await del("matters",id); await logAct("",`Matter ${m.matterNo} deleted`,m.clientId);
+    toast("Matter deleted"); go(c?"client":"matters",c?c.id:null);
+  };
+  document.querySelectorAll("[data-tab]").forEach(t=>t.onclick=()=>{matterTab=t.dataset.tab;viewMatter(id);});
+  if(matterTab==="docs") drawDocsTab(m,docs); else drawActTab(m,acts);
+}
+
+function drawDocsTab(m,docs){
+  $("#tabBody").innerHTML=`
+  <div class="drop" id="drop">⬆ <b>Drag & drop files here</b> or click to choose — PDF, Word, Excel, images, scans…<input type="file" id="fileIn" multiple hidden></div>
+  <div class="toolbar"><input id="dq" placeholder="Filter documents…" value="${esc(docFilter.q)}" style="width:240px"><select id="dc"><option value="">All categories</option>${opts(DOC_CATEGORIES,docFilter.cat)}</select></div>
+  <div id="dlist"></div>`;
+  const drop=$("#drop"), fin=$("#fileIn");
+  drop.onclick=()=>fin.click();
+  fin.onchange=()=>{ if(fin.files.length) uploadForm(m,[...fin.files]); fin.value=""; };
+  drop.ondragover=e=>{e.preventDefault();drop.classList.add("over");};
+  drop.ondragleave=()=>drop.classList.remove("over");
+  drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over"); if(e.dataTransfer.files.length) uploadForm(m,[...e.dataTransfer.files]);};
+  const draw=()=>{
+    const q=docFilter.q.toLowerCase();
+    const list=docs.filter(d=>(!docFilter.cat||d.category===docFilter.cat)&&(!q||[d.name,d.title,d.description,d.tags,d.category].join(" ").toLowerCase().includes(q))).sort((a,b)=>(b.docDate||b.uploadedAt).localeCompare(a.docDate||a.uploadedAt));
+    $("#dlist").innerHTML=docTable(list,false);
+    bindDocActions();
+  };
+  draw();
+  $("#dq").oninput=e=>{docFilter.q=e.target.value;draw();};
+  $("#dc").onchange=e=>{docFilter.cat=e.target.value;draw();};
+}
+
+function docTable(list,showMatter,q){
+  if(!list.length) return `<div class="empty">No documents.</div>`;
+  return `<table><tr><th></th><th>Document</th>${showMatter?"<th>Matter / Client</th>":""}<th>Category</th><th>Doc date</th><th>Uploaded</th><th>Size</th><th></th></tr>
+  ${list.map(d=>{const m=matterById(d.matterId), c=m&&clientById(m.clientId);
+    return `<tr><td style="width:42px">${fileIcon(d.name)}</td>
+    <td><b>${hl(d.title||d.name,q)}</b><br><span class="small muted">${hl(d.name,q)}${d.version>1?` · v${d.version}`:""}</span>${d.description?`<br><span class="small">${hl(d.description,q)}</span>`:""}${d.tags?`<br><span class="small muted">🏷 ${hl(d.tags,q)}</span>`:""}</td>
+    ${showMatter?`<td class="small"><a style="color:var(--info);cursor:pointer" data-gom="${d.matterId}">${esc(m?m.matterNo:"?")}</a><br>${esc(c?c.name:"")}</td>`:""}
+    <td class="small">${esc(d.category)}</td><td class="small">${fmtDate(d.docDate)}</td><td class="small">${fmtDT(d.uploadedAt)}<br><span class="muted">${esc(d.uploadedBy||"")}</span></td><td class="small">${fmtSize(d.size||0)}</td>
+    <td><div class="actions"><button class="btn sm" data-open="${d.id}">Open</button><button class="btn sm" data-dl="${d.id}">Save</button><button class="btn sm" data-edit="${d.id}">Edit</button><button class="btn sm danger" data-del="${d.id}">✕</button></div></td></tr>`}).join("")}</table>`;
+}
+
+function bindDocActions(){
+  document.querySelectorAll("[data-gom]").forEach(b=>b.onclick=()=>{matterTab="docs";go("matter",b.dataset.gom);});
+  document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openDoc(b.dataset.open,false));
+  document.querySelectorAll("[data-dl]").forEach(b=>b.onclick=()=>openDoc(b.dataset.dl,true));
+  document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{ const d=C.docs.find(x=>x.id===b.dataset.edit); docEditForm(d); });
+  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
+    const d=C.docs.find(x=>x.id===b.dataset.del); if(!d||!confirm(`Delete document "${d.title||d.name}"?`)) return;
+    await del("docs",d.id); await del("files",d.id); await logAct(d.matterId,`Document deleted: ${d.title||d.name}`);
+    toast("Document deleted"); render();
+  });
+}
+
+async function openDoc(id,download){
+  const d=C.docs.find(x=>x.id===id); const f=await getOne("files",id);
+  if(!d||!f){ toast("File not found"); return; }
+  const blob=f.blob instanceof Blob?f.blob:new Blob([f.blob],{type:d.type||"application/octet-stream"});
+  const url=URL.createObjectURL(blob);
+  if(download || !/^(application\/pdf|image\/|text\/)/.test(d.type||"")){
+    const a=document.createElement("a"); a.href=url; a.download=d.name; document.body.appendChild(a); a.click(); a.remove();
+  } else window.open(url,"_blank");
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+
+function uploadForm(m,files){
+  const total=files.reduce((s,f)=>s+f.size,0);
+  openModal(`Upload ${files.length} document(s) to ${m.matterNo}`,`
+  <p class="small muted" style="margin-top:0">${files.map(f=>esc(f.name)).join(", ")} — ${fmtSize(total)}</p>
+  <div class="form">
+    <div><label class="req">Category</label><select id="u_cat">${opts(DOC_CATEGORIES,guessCat(files[0].name))}</select></div>
+    <div><label>Document date</label><input id="u_date" type="date" value="${today()}"></div>
+    ${files.length===1?`<div class="full"><label>Title</label><input id="u_title" value="${esc(files[0].name.replace(/\.[^.]+$/,""))}"></div>`:""}
+    <div class="full"><label>Description</label><textarea id="u_desc" placeholder="What is this document? e.g. Signed SPA, stamped on 12/11"></textarea></div>
+    <div><label>Tags / keywords</label><input id="u_tags" placeholder="e.g. signed, stamped, original"></div>
+    <div><label>Uploaded by</label><input id="u_by" value="${esc(localStorage.getItem("meycdb_user")||"")}"></div>
+  </div>`,
+  async()=>{
+    const by=$("#u_by").value.trim(); try{localStorage.setItem("meycdb_user",by);}catch(e){}
+    const base={matterId:m.id,category:$("#u_cat").value,docDate:$("#u_date").value,description:$("#u_desc").value.trim(),tags:$("#u_tags").value.trim(),uploadedBy:by};
+    for(const f of files){
+      const existing=C.docs.filter(d=>d.matterId===m.id&&d.name===f.name);
+      const id=uid();
+      const buf=await f.arrayBuffer();
+      await put("files",{id,blob:new Blob([buf],{type:f.type||"application/octet-stream"})});
+      await put("docs",{...base,id,name:f.name,type:f.type||"",size:f.size,title:files.length===1?($("#u_title").value.trim()||f.name):f.name.replace(/\.[^.]+$/,""),version:existing.length+1,uploadedAt:nowISO()});
+      await logAct(m.id,`Document uploaded: ${f.name} [${base.category}]${existing.length?` — version ${existing.length+1}`:""}${by?" by "+by:""}`,m.clientId);
+    }
+    m.updatedAt=nowISO(); await put("matters",m);
+    toast(`${files.length} document(s) uploaded`); matterTab="docs"; render();
+  },"Upload");
+}
+function guessCat(n){
+  n=n.toLowerCase();
+  if(/spa|agreement|contract|perjanjian|loan|facility/.test(n)) return "Agreement / Contract";
+  if(/writ|summons|pleading|statement of claim|defen[cs]e|saman|affidavit/.test(n)) return /affidavit/.test(n)?"Statutory Declaration / Affidavit":"Court Filing / Pleading";
+  if(/order|judgment|perintah|penghakiman/.test(n)) return "Court Order / Judgment";
+  if(/letter|surat|email|notice/.test(n)) return "Correspondence / Letter";
+  if(/\bic\b|mykad|passport|kyc/.test(n)) return "Client ID / KYC";
+  if(/geran|title|hakmilik|land/.test(n)) return "Title / Land Document";
+  if(/ssm|form ?9|form ?24|form ?49|section ?\d+|m&a|constitution/.test(n)) return "Company Document (SSM)";
+  if(/invoice|receipt|resit|bill/.test(n)) return "Invoice / Receipt";
+  return DOC_CATEGORIES[0];
+}
+function docEditForm(d){
+  const matterOpts=C.matters.slice().sort((a,b)=>a.matterNo.localeCompare(b.matterNo)).map(m=>`<option value="${m.id}" ${m.id===d.matterId?"selected":""}>${esc(m.matterNo)} — ${esc(m.title)}</option>`).join("");
+  openModal("Edit document details",`
+  <div class="form">
+    <div class="full"><label>Title</label><input id="e_title" value="${esc(d.title)}"></div>
+    <div><label>Category</label><select id="e_cat">${opts(DOC_CATEGORIES,d.category)}</select></div>
+    <div><label>Document date</label><input id="e_date" type="date" value="${esc(d.docDate)}"></div>
+    <div class="full"><label>Matter (move to)</label><select id="e_m">${matterOpts}</select></div>
+    <div class="full"><label>Description</label><textarea id="e_desc">${esc(d.description)}</textarea></div>
+    <div class="full"><label>Tags</label><input id="e_tags" value="${esc(d.tags)}"></div>
+    <div class="full small muted">File: ${esc(d.name)} · ${fmtSize(d.size||0)} · uploaded ${fmtDT(d.uploadedAt)}</div>
+  </div>`,
+  async()=>{
+    const newM=$("#e_m").value, moved=newM!==d.matterId;
+    const obj={...d,title:$("#e_title").value.trim()||d.name,category:$("#e_cat").value,docDate:$("#e_date").value,description:$("#e_desc").value.trim(),tags:$("#e_tags").value.trim(),matterId:newM};
+    await put("docs",obj);
+    if(moved){ await logAct(d.matterId,`Document moved out: ${obj.title} → ${matterById(newM).matterNo}`); await logAct(newM,`Document moved in: ${obj.title} from ${matterById(d.matterId)?.matterNo||"?"}`); }
+    else await logAct(d.matterId,`Document details edited: ${obj.title}`);
+    toast("Document updated"); render();
+  });
+}
+
+function drawActTab(m,acts){
+  $("#tabBody").innerHTML=`
+  <div class="form" style="grid-template-columns:1fr auto;margin-bottom:14px"><input id="noteIn" placeholder="Add a note / progress update (e.g. Called client, documents received at counter)…"><button class="btn primary" id="noteBtn">Add note</button></div>
+  ${acts.length?`<ul class="timeline">${acts.map(a=>`<li><div class="t">${fmtDT(a.at)}</div>${esc(a.text)}</li>`).join("")}</ul>`:`<div class="empty">No activity yet.</div>`}`;
+  const add=async()=>{ const v=$("#noteIn").value.trim(); if(!v) return; await logAct(m.id,"📝 "+v,m.clientId); m.updatedAt=nowISO(); await put("matters",m); toast("Note added"); viewMatter(m.id); };
+  $("#noteBtn").onclick=add; $("#noteIn").onkeydown=e=>{ if(e.key==="Enter") add(); };
+}
+
+/* ---------------- All documents ---------------- */
+let allDocFilter={q:"",cat:""};
+async function viewDocuments(){
+  setTitle("All Documents");
+  $("#view").innerHTML=`<div class="toolbar"><input id="adq" placeholder="Search document name, description, tags…" value="${esc(allDocFilter.q)}" style="width:300px"><select id="adc"><option value="">All categories</option>${opts(DOC_CATEGORIES,allDocFilter.cat)}</select><span class="sp"></span><span class="muted small" id="adcount"></span></div><div class="card" id="adlist"></div>`;
+  const draw=()=>{
+    const q=allDocFilter.q.toLowerCase();
+    const list=C.docs.filter(d=>{const m=matterById(d.matterId),c=m&&clientById(m.clientId);return (!allDocFilter.cat||d.category===allDocFilter.cat)&&(!q||[d.name,d.title,d.description,d.tags,m&&m.matterNo,c&&c.name].join(" ").toLowerCase().includes(q));}).sort((a,b)=>b.uploadedAt.localeCompare(a.uploadedAt));
+    $("#adlist").innerHTML=docTable(list,true,allDocFilter.q); $("#adcount").textContent=`${list.length} document(s) · ${fmtSize(list.reduce((s,d)=>s+(d.size||0),0))}`;
+    bindDocActions();
+  };
+  draw();
+  $("#adq").oninput=e=>{allDocFilter.q=e.target.value;draw();};
+  $("#adc").onchange=e=>{allDocFilter.cat=e.target.value;draw();};
+}
+
+/* ---------------- Global search ---------------- */
+async function viewSearch(){
+  const q=$("#gq").value.trim(); setTitle(`Search: "${q}"`);
+  if(!q){ $("#view").innerHTML=`<div class="empty">Type in the search box above.</div>`; return; }
+  const lq=q.toLowerCase(), has=arr=>arr.join(" ").toLowerCase().includes(lq);
+  const cs=C.clients.filter(c=>has([c.name,c.idNo,c.phone,c.email,c.clientNo,c.company,c.address,c.notes]));
+  const ms=C.matters.filter(m=>{const c=clientById(m.clientId);return has([m.matterNo,m.title,m.caseNo,m.opposingParty,m.opposingCounsel,m.court,m.lawyer,m.fileRef,m.notes,c&&c.name]);});
+  const ds=C.docs.filter(d=>{const m=matterById(d.matterId),c=m&&clientById(m.clientId);return has([d.name,d.title,d.description,d.tags,d.category,m&&m.matterNo,c&&c.name]);});
+  $("#view").innerHTML=`
+  <div class="card"><h2>👤 Clients (${cs.length})</h2>${cs.length?`<table>${cs.map(c=>`<tr class="click" data-c="${c.id}"><td>${hl(c.clientNo,q)}</td><td><b>${hl(c.name,q)}</b></td><td>${hl(c.idNo,q)}</td><td>${hl(c.phone,q)}</td></tr>`).join("")}</table>`:`<div class="empty">No clients match.</div>`}</div>
+  <div class="card"><h2>⚖ Matters (${ms.length})</h2>${matterTable(ms)}</div>
+  <div class="card"><h2>📄 Documents (${ds.length})</h2>${docTable(ds,true,q)}</div>`;
+  bindRows(); bindDocActions();
+}
+
+/* ---------------- Settings & backup ---------------- */
+async function viewSettings(){
+  setTitle("Settings & Backup");
+  const firm=await getSetting("firmName",""), prefix=await getSetting("matterPrefix","ML"), pin=await getSetting("pinHash","");
+  let usage=""; try{ if(navigator.storage&&navigator.storage.estimate){ const e=await navigator.storage.estimate(); usage=`${fmtSize(e.usage||0)} used of approx. ${fmtSize(e.quota||0)} available`; } }catch(e){}
+  $("#view").innerHTML=`
+  <div class="grid2">
+  <div class="card"><h2>🏛 Firm settings</h2>
+    <div class="form">
+      <div class="full"><label>Firm name</label><input id="s_firm" value="${esc(firm)}" placeholder="e.g. Messrs. Ahmad & Partners"></div>
+      <div><label>Matter number prefix</label><input id="s_prefix" value="${esc(prefix)}"></div>
+      <div><label>Example</label><input disabled value="${esc(prefix)}/${new Date().getFullYear()}/0001"></div>
+      <div class="full"><button class="btn primary" id="s_save">Save settings</button></div>
+    </div>
+  </div>
+  <div class="card"><h2>🔒 PIN lock</h2>
+    <p class="small muted" style="margin-top:0">${pin?"A PIN is set. MeyCDB asks for it each time it opens.":"No PIN set. Anyone using this computer can open MeyCDB."} The PIN stops casual access; for real protection also keep Windows locked with a password and the disk encrypted (BitLocker).</p>
+    <div class="form"><div><label>New PIN (4+ digits)</label><input id="s_pin" type="password" autocomplete="new-password"></div><div style="align-self:end;display:flex;gap:8px"><button class="btn primary" id="s_pinset">${pin?"Change":"Set"} PIN</button>${pin?`<button class="btn danger" id="s_pinclr">Remove</button>`:""}</div></div>
+  </div>
+  </div>
+  <div class="card"><h2>💾 Backup & restore</h2>
+    <p class="small" style="margin-top:0">Everything — clients, matters, notes <b>and all uploaded documents</b> — is stored only on this computer. Export a backup regularly to an external drive or cloud folder (Google Drive / OneDrive). ${usage?`<br><span class="muted">Storage: ${usage}</span>`:""}</p>
+    <div class="toolbar"><button class="btn gold" id="b_exp">⬇ Export full backup (.meycdb)</button><button class="btn" id="b_imp">⬆ Restore from backup…</button><input type="file" id="b_file" accept=".meycdb,.json" hidden><button class="btn" id="b_csv">Export clients &amp; matters (CSV)</button></div>
+    <p class="small muted">Last backup: ${fmtDT(await getSetting("lastBackup",""))}</p>
+  </div>
+  <div class="card"><h2>🧹 Danger zone</h2><button class="btn danger" id="b_wipe">Erase all data on this computer</button></div>
+  <p class="small muted">MeyCDB v1.0 · Offline law firm client, matter &amp; document records</p>`;
+  $("#s_save").onclick=async()=>{ await setSetting("firmName",$("#s_firm").value.trim()); await setSetting("matterPrefix",$("#s_prefix").value.trim()||"ML"); applyFirm(); toast("Settings saved"); render(); };
+  $("#s_pinset").onclick=async()=>{ const p=$("#s_pin").value.trim(); if(!/^\d{4,}$/.test(p)){ toast("PIN must be 4 or more digits"); return; } await setSetting("pinHash",await sha256("meycdb:"+p)); toast("PIN set"); render(); };
+  if($("#s_pinclr")) $("#s_pinclr").onclick=async()=>{ if(confirm("Remove PIN lock?")){ await setSetting("pinHash",""); toast("PIN removed"); render(); } };
+  $("#b_exp").onclick=exportBackup;
+  $("#b_imp").onclick=()=>$("#b_file").click();
+  $("#b_file").onchange=e=>{ const f=e.target.files[0]; if(f) importBackup(f); e.target.value=""; };
+  $("#b_csv").onclick=exportCSV;
+  $("#b_wipe").onclick=async()=>{ if(prompt('Type ERASE to delete ALL clients, matters and documents on this computer.')!=="ERASE") return; for(const s of ["clients","matters","docs","files","activity","settings"]) await reqP(tx(s,"readwrite").clear()); toast("All data erased"); go("dashboard"); };
+}
+
+function blobToB64(blob){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); }); }
+function b64ToBlob(b64,type){ const bin=atob(b64); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return new Blob([u],{type:type||"application/octet-stream"}); }
+
+async function exportBackup(){
+  toast("Preparing backup…");
+  const data={app:"MeyCDB",version:1,exportedAt:nowISO()};
+  for(const s of ["clients","matters","docs","activity","settings"]) data[s]=await getAll(s);
+  // write files one by one into the output parts so very large backups don't need one giant string
+  const parts=[JSON.stringify(data).slice(0,-1)+',"files":['];
+  const files=await getAll("files"); const meta=Object.fromEntries(data.docs.map(d=>[d.id,d]));
+  for(let i=0;i<files.length;i++){
+    const f=files[i]; const t=(meta[f.id]&&meta[f.id].type)||"";
+    parts.push((i?",":"")+JSON.stringify({id:f.id,type:t,b64:await blobToB64(f.blob)}));
+  }
+  parts.push("]}");
+  const blob=new Blob(parts,{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`MeyCDB-backup-${today()}.meycdb`; document.body.appendChild(a); a.click(); a.remove();
+  await setSetting("lastBackup",nowISO()); toast(`Backup exported (${fmtSize(blob.size)})`); setTimeout(()=>render(),500);
+}
+async function importBackup(file){
+  let data; try{ data=JSON.parse(await file.text()); }catch(e){ alert("This file is not a valid MeyCDB backup."); return; }
+  if(data.app!=="MeyCDB"){ alert("This file is not a MeyCDB backup."); return; }
+  const mode=confirm(`Backup from ${fmtDT(data.exportedAt)}: ${data.clients.length} clients, ${data.matters.length} matters, ${data.docs.length} documents.\n\nOK = REPLACE all current data with this backup\nCancel = MERGE (add / update records, keep existing)`)?"replace":"merge";
+  if(mode==="replace" && !confirm("Really replace ALL current data? Current records not in the backup will be lost.")) return;
+  toast("Restoring…");
+  if(mode==="replace") for(const s of ["clients","matters","docs","files","activity","settings"]) await reqP(tx(s,"readwrite").clear());
+  for(const s of ["clients","matters","docs","activity","settings"]) for(const r of (data[s]||[])) await put(s,r);
+  for(const f of (data.files||[])) await put("files",{id:f.id,blob:b64ToBlob(f.b64,f.type)});
+  await applyFirm(); toast("Backup restored"); go("dashboard");
+}
+function csvRow(a){ return a.map(v=>{ v=String(v??""); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }).join(","); }
+function exportCSV(){
+  const rows=[["Client No","Client Name","Type","IC/Reg No","Phone","Email","Matter No","Matter Title","Matter Type","Status","Lawyer","Case No","Opened","Closed","Fee (RM)","Received (RM)","Documents"]];
+  for(const c of C.clients){ const ms=C.matters.filter(m=>m.clientId===c.id);
+    if(!ms.length) rows.push([c.clientNo,c.name,c.kind,c.idNo,c.phone,c.email]);
+    for(const m of ms) rows.push([c.clientNo,c.name,c.kind,c.idNo,c.phone,c.email,m.matterNo,m.title,m.type,m.status,m.lawyer,m.caseNo,m.openedDate,m.closedDate,m.fee,m.paid,C.docs.filter(d=>d.matterId===m.id).length]); }
+  const blob=new Blob(["﻿"+rows.map(csvRow).join("\r\n")],{type:"text/csv"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`MeyCDB-clients-matters-${today()}.csv`; document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------------- Modal ---------------- */
+function openModal(title,body,onSave,saveLabel="Save"){
+  $("#modal").innerHTML=`<header><h3>${esc(title)}</h3><button class="btn sm" id="mx">✕</button></header><div class="body">${body}</div><footer><button class="btn" id="mc">Cancel</button><button class="btn primary" id="ms">${esc(saveLabel)}</button></footer>`;
+  $("#modalBg").classList.add("show");
+  const close=()=>$("#modalBg").classList.remove("show");
+  $("#mx").onclick=close; $("#mc").onclick=close;
+  $("#ms").onclick=async()=>{ const b=$("#ms"); b.disabled=true; try{ const r=await onSave(); if(r!==false) close(); }catch(e){ console.error(e); alert("Error: "+e.message); } b.disabled=false; };
+  const first=$("#modal .body input:not([disabled]),#modal .body select"); if(first) setTimeout(()=>first.focus(),50);
+}
+document.addEventListener("keydown",e=>{ if(e.key==="Escape") $("#modalBg").classList.remove("show"); });
+
+/* ---------------- Start ---------------- */
+async function applyFirm(){ const f=await getSetting("firmName",""); $("#firmNameSide").textContent=f||"Law Firm Client Database"; document.title=(f?f+" — ":"")+"MeyCDB"; }
+async function start(){
+  try{ await openDB(); }catch(e){ document.body.innerHTML="<p style='padding:30px'>Could not open local database: "+esc(e.message)+"</p>"; return; }
+  try{ if(navigator.storage&&navigator.storage.persist) await navigator.storage.persist(); }catch(e){}
+  await applyFirm();
+  const pin=await getSetting("pinHash","");
+  if(pin){
+    $("#lock").classList.add("show"); $("#pinIn").focus();
+    const tryPin=async()=>{ if(await sha256("meycdb:"+$("#pinIn").value)===pin){ $("#lock").classList.remove("show"); $("#pinIn").value=""; render(); } else { $("#pinErr").textContent="Wrong PIN"; $("#pinIn").select(); } };
+    $("#pinBtn").onclick=tryPin; $("#pinIn").onkeydown=e=>{ if(e.key==="Enter") tryPin(); };
+  } else render();
+}
+start();
+</script>
+</body>
+</html>
