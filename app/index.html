@@ -69,6 +69,17 @@ tr.click:hover td{background:#fbf8ec}
 .crumb{font-size:12px;color:var(--muted);margin-bottom:10px}
 .crumb a{color:var(--info);cursor:pointer;text-decoration:none}
 .drop{border:2px dashed #c7cdd9;border-radius:10px;padding:22px;text-align:center;color:var(--muted);cursor:pointer;background:#fafbfc;margin-bottom:12px}
+.cf{margin-top:14px;border-top:1px dashed var(--line);padding-top:12px}
+.cf-head{display:flex;align-items:center;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px}
+.cf-head span{flex:1}.cf-folder{color:var(--info);cursor:pointer;text-transform:none;letter-spacing:0;font-weight:500}
+.cf-drop{border:2px dashed #c7cdd9;border-radius:8px;padding:12px;text-align:center;color:var(--muted);font-size:12.5px;background:#fafbfc;margin-bottom:10px;cursor:pointer}
+.cf-drop a{color:var(--info);cursor:pointer;text-decoration:underline}
+.card.cf-over{outline:3px dashed var(--gold);outline-offset:-3px;background:#fdf8e6}.card.cf-over .cf-drop{border-color:var(--gold);color:var(--navy);background:#fff6d6}
+.cf-list{display:flex;flex-wrap:wrap;gap:8px}
+.cf-file{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:8px;padding:7px 8px 7px 8px;background:#fff;cursor:pointer;max-width:330px;min-width:220px;transition:.15s}
+.cf-file:hover{border-color:var(--gold);box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.cf-meta{flex:1;min-width:0;display:flex;flex-direction:column}.cf-meta b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--info)}.cf-meta span{font-size:11px;color:var(--muted)}
+.cf-x{border:0;background:#f3f4f7;color:#888;width:24px;height:24px;border-radius:50%;cursor:pointer;font-size:12px;flex-shrink:0}.cf-x:hover{background:#fdecea;color:var(--bad)}
 .drop.over{border-color:var(--gold);background:#fdf8e6;color:var(--navy)}
 .filetype{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:6px;font-size:10px;font-weight:700;color:#fff;background:#7a869a}
 .ft-pdf{background:#d9453b}.ft-doc{background:#2b5797}.ft-xls{background:#1e7145}.ft-img{background:#8e44ad}.ft-ppt{background:#d24726}.ft-zip{background:#6d5d3d}
@@ -159,13 +170,13 @@ table.items input,table.items select{padding:6px 7px}
    Storage: IndexedDB (documents saved as Blobs on this PC)
    ========================================================= */
 
-const APP_VERSION="1.2.0";
+const APP_VERSION="1.3.0";
 const MATTER_TYPES = ["Conveyancing","Litigation (Civil)","Litigation (Criminal)","Corporate / Commercial","Banking / Loan","Probate & Estate","Family / Divorce","Employment","Intellectual Property","Tenancy","Debt Recovery","Others"];
 const MATTER_STATUS = ["Open","In Progress","Pending","On Hold","Closed"];
 const DOC_CATEGORIES = ["Agreement / Contract","Court Filing / Pleading","Court Order / Judgment","Correspondence / Letter","Client ID / KYC","Title / Land Document","Company Document (SSM)","Evidence / Exhibit","Invoice / Receipt","Statutory Declaration / Affidavit","Notes / Memo","Others"];
 
 /* ---------------- IndexedDB layer ---------------- */
-const DB_NAME = "meycdb", DB_VER = 2;
+const DB_NAME = "meycdb", DB_VER = 3;
 let db;
 function openDB(){
   return new Promise((res,rej)=>{
@@ -179,6 +190,7 @@ function openDB(){
       if(!d.objectStoreNames.contains("activity")){ const s=d.createObjectStore("activity",{keyPath:"id"}); s.createIndex("matterId","matterId"); }
       if(!d.objectStoreNames.contains("settings")) d.createObjectStore("settings",{keyPath:"key"});
       if(!d.objectStoreNames.contains("quotes")){ const s=d.createObjectStore("quotes",{keyPath:"id"}); s.createIndex("clientId","clientId"); }
+      if(!d.objectStoreNames.contains("cfiles")){ const s=d.createObjectStore("cfiles",{keyPath:"id"}); s.createIndex("clientId","clientId"); }
       if(!d.objectStoreNames.contains("invoices")){ const s=d.createObjectStore("invoices",{keyPath:"id"}); s.createIndex("clientId","clientId"); }
     };
     r.onsuccess = ()=>{ db=r.result; res(db); };
@@ -345,7 +357,7 @@ async function viewClient(id){
   $("#view").innerHTML=`
   <div class="crumb"><a data-go="clients">Clients</a> › ${esc(c.name)}</div>
   <div class="grid2">
-    <div class="card"><h2>👤 Client details<span class="sp"></span><button class="btn sm" id="editC">Edit</button><button class="btn sm danger" id="delC">Delete</button></h2>
+    <div class="card"><h2>👤 Client details<span class="sp"></span>${DESKTOP?`<button class="btn sm" id="dirC">📂 Client folder</button>`:""}<button class="btn sm" id="editC">Edit</button><button class="btn sm danger" id="delC">Delete</button></h2>
       <div class="kv">
         <div>Client No.</div><div><b>${esc(c.clientNo)}</b></div>
         <div>Type</div><div>${esc(c.kind)}</div>
@@ -372,13 +384,15 @@ async function viewClient(id){
       </div>
     </div>
   </div>
-  <div class="card"><h2>⚖ Matters / jobs for this client<span class="sp"></span><button class="btn gold sm" id="newM">＋ New Matter</button></h2>${matterTable(ms)}</div>
-  <div class="card"><h2>📝 Quotations<span class="sp"></span><button class="btn gold sm" id="newQ">＋ New Quotation</button></h2>${billTable("quote",C.quotes.filter(q=>q.clientId===id))}</div>
-  <div class="card"><h2>🧾 Invoices<span class="sp"></span><button class="btn gold sm" id="newI">＋ New Invoice</button></h2>${billTable("invoice",C.invoices.filter(q=>q.clientId===id))}</div>`;
+  <div class="card"><h2>⚖ Matters / jobs for this client<span class="sp"></span><button class="btn gold sm" id="newM">＋ New Matter</button></h2>${matterTable(ms)}${cfBox("matters")}</div>
+  <div class="card"><h2>📝 Quotations<span class="sp"></span><button class="btn gold sm" id="newQ">＋ New Quotation</button></h2>${billTable("quote",C.quotes.filter(q=>q.clientId===id))}${cfBox("quotations")}</div>
+  <div class="card"><h2>🧾 Invoices<span class="sp"></span><button class="btn gold sm" id="newI">＋ New Invoice</button></h2>${billTable("invoice",C.invoices.filter(q=>q.clientId===id))}${cfBox("invoices")}</div>`;
   $("#newQ").onclick=()=>billForm("quote",null,id);
   $("#newI").onclick=()=>billForm("invoice",null,id);
+  cfBind(c);
   $("[data-go]").onclick=()=>go("clients");
   $("#editC").onclick=()=>clientForm(c);
+  if($("#dirC")) $("#dirC").onclick=()=>window.meycdb.files.openFolder(cfClient(c),"");
   $("#newM").onclick=()=>matterForm(null,id);
   $("#delC").onclick=async()=>{
     if(ms.length){ alert("This client still has "+ms.length+" matter(s). Delete or reassign those matters first."); return; }
@@ -671,6 +685,69 @@ async function viewSearch(){
   <div class="card"><h2>📄 Documents (${ds.length})</h2>${docTable(ds,true,q)}</div>`;
   bindRows(); bindDocActions();
 }
+
+/* ---------------- Client reference files (Matters / Quotations / Invoices) ---------------- */
+const CF_SECTIONS={matters:"Matters",quotations:"Quotations",invoices:"Invoices"};
+const DESKTOP=!!(window.meycdb&&window.meycdb.files);
+const cfClient = c => ({clientNo:c.clientNo,name:c.name});
+const CF = DESKTOP ? {
+  list:(c,s)=>window.meycdb.files.list(cfClient(c),s),
+  save:async(c,s,f)=>window.meycdb.files.save(cfClient(c),s,f.name,await f.arrayBuffer()),
+  open:(c,s,n)=>window.meycdb.files.open(cfClient(c),s,n),
+  remove:(c,s,n)=>window.meycdb.files.remove(cfClient(c),s,n)
+} : {  // browser fallback: keep the files inside the app database
+  list:async(c,s)=>(await byIndex("cfiles","clientId",c.id)).filter(x=>x.section===s).map(x=>({name:x.name,size:x.size,mtime:x.mtime})).sort((a,b)=>b.mtime.localeCompare(a.mtime)),
+  save:async(c,s,f)=>{ const have=(await byIndex("cfiles","clientId",c.id)).filter(x=>x.section===s).map(x=>x.name);
+    let name=f.name, ext=(/\.[^.]+$/.exec(name)||[""])[0], stem=name.slice(0,name.length-ext.length), n=1; while(have.includes(name)) name=`${stem} (${n++})${ext}`;
+    await put("cfiles",{id:uid(),clientId:c.id,section:s,name,size:f.size,mtime:nowISO(),blob:new Blob([await f.arrayBuffer()],{type:f.type||"application/octet-stream"})}); return name; },
+  open:async(c,s,n)=>{ const r=(await byIndex("cfiles","clientId",c.id)).find(x=>x.section===s&&x.name===n); if(!r) throw new Error("File not found");
+    const url=URL.createObjectURL(r.blob); if(/pdf|image|text/.test(r.blob.type)) window.open(url,"_blank"); else { const a=document.createElement("a"); a.href=url; a.download=n; a.click(); } setTimeout(()=>URL.revokeObjectURL(url),60000); },
+  remove:async(c,s,n)=>{ const r=(await byIndex("cfiles","clientId",c.id)).find(x=>x.section===s&&x.name===n); if(r) await del("cfiles",r.id); }
+};
+function cfBox(section){
+  return `<div class="cf" data-cf="${section}">
+    <div class="cf-head"><span>📎 Reference files</span>${DESKTOP?`<a class="cf-folder" data-cfdir="${section}" title="Open this folder in Windows Explorer">📂 Open folder</a>`:""}</div>
+    <div class="cf-drop">Drag PDF files here from your folder, or <a data-cfpick="${section}">browse…</a><input type="file" multiple accept=".pdf,application/pdf,image/*,.doc,.docx,.xls,.xlsx" hidden data-cfin="${section}"></div>
+    <div class="cf-list" data-cflist="${section}"><span class="muted small">Loading…</span></div></div>`;
+}
+async function cfLoad(c,section){
+  const box=document.querySelector(`[data-cflist="${section}"]`); if(!box) return;
+  let files=[]; try{ files=await CF.list(c,section); }catch(e){ box.innerHTML=`<span class="small" style="color:var(--bad)">Cannot read folder: ${esc(e.message)}</span>`; return; }
+  box.innerHTML=files.length?files.map(f=>`<div class="cf-file" title="Click to open ${esc(f.name)}" data-cfopen="${esc(f.name)}">${fileIcon(f.name)}<div class="cf-meta"><b>${esc(f.name)}</b><span>${fmtSize(f.size)} · ${fmtDT(f.mtime)}</span></div><button class="cf-x" title="Delete file" data-cfdel="${esc(f.name)}">✕</button></div>`).join(""):`<span class="muted small">No files yet.</span>`;
+  box.querySelectorAll("[data-cfopen]").forEach(el=>el.onclick=async e=>{ if(e.target.closest("[data-cfdel]")) return; try{ await CF.open(c,section,el.dataset.cfopen); }catch(err){ alert("Cannot open file: "+err.message); } });
+  box.querySelectorAll("[data-cfdel]").forEach(b=>b.onclick=async e=>{ e.stopPropagation(); const n=b.dataset.cfdel;
+    if(!confirm(`Delete "${n}"?${DESKTOP?"\n\nThe file will be moved to the Recycle Bin.":""}`)) return;
+    try{ await CF.remove(c,section,n); await logAct("",`${CF_SECTIONS[section]} file deleted for ${c.name}: ${n}`,c.id); toast("File deleted"); }catch(err){ alert("Cannot delete: "+err.message); }
+    cfLoad(c,section); });
+}
+async function cfUpload(c,section,files){
+  if(!files.length) return;
+  const big=files.filter(f=>f.size>200*1048576); if(big.length){ alert("Files over 200 MB are not allowed: "+big.map(f=>f.name).join(", ")); return; }
+  const nonPdf=files.filter(f=>!/\.pdf$/i.test(f.name));
+  if(nonPdf.length&&!confirm(`${nonPdf.map(f=>f.name).join(", ")} ${nonPdf.length>1?"are not PDFs":"is not a PDF"}. Add anyway?`)) files=files.filter(f=>/\.pdf$/i.test(f.name));
+  let ok=0;
+  for(const f of files){ try{ const saved=await CF.save(c,section,f); ok++; await logAct("",`${CF_SECTIONS[section]} file added for ${c.name}: ${saved}`,c.id); }catch(err){ alert(`Could not save ${f.name}: ${err.message}`); } }
+  if(ok) toast(`${ok} file(s) added to ${CF_SECTIONS[section]}`);
+  cfLoad(c,section);
+}
+function cfBind(c){
+  document.querySelectorAll("[data-cf]").forEach(box=>{
+    const section=box.dataset.cf, card=box.closest(".card"), inp=box.querySelector("[data-cfin]");
+    box.querySelector("[data-cfpick]").onclick=()=>inp.click();
+    box.querySelector(".cf-drop").onclick=e=>{ if(e.target===e.currentTarget) inp.click(); };
+    inp.onchange=()=>{ cfUpload(c,section,[...inp.files]); inp.value=""; };
+    const dir=box.querySelector("[data-cfdir]"); if(dir) dir.onclick=()=>window.meycdb.files.openFolder(cfClient(c),section);
+    // the whole section card accepts dropped files
+    let depth=0;
+    card.addEventListener("dragenter",e=>{ if(![...e.dataTransfer.types].includes("Files")) return; e.preventDefault(); depth++; card.classList.add("cf-over"); });
+    card.addEventListener("dragover",e=>{ if([...e.dataTransfer.types].includes("Files")){ e.preventDefault(); e.dataTransfer.dropEffect="copy"; } });
+    card.addEventListener("dragleave",()=>{ if(--depth<=0){ depth=0; card.classList.remove("cf-over"); } });
+    card.addEventListener("drop",e=>{ e.preventDefault(); depth=0; card.classList.remove("cf-over"); cfUpload(c,section,[...e.dataTransfer.files]); });
+    cfLoad(c,section);
+  });
+}
+// stop files dropped outside a drop area from replacing the app page
+window.addEventListener("dragover",e=>e.preventDefault()); window.addEventListener("drop",e=>e.preventDefault());
 
 /* ---------------- Quotations & Invoices ---------------- */
 const BILL = {
@@ -1034,6 +1111,9 @@ async function viewSettings(){
     </div></div>
   </div>
   </div>
+  ${DESKTOP?`<div class="card"><h2>📂 Client files folder</h2><p class="small" style="margin-top:0">Reference files added under Matters, Quotations and Invoices are saved as normal files in a folder for each client, e.g. <code>C00001 - Client Name\\Quotations\\file.pdf</code>.</p>
+    <div class="toolbar"><code id="cfBase" style="background:#f3f4f7;padding:7px 10px;border-radius:6px;flex:1">…</code><button class="btn" id="cfOpenBase">Open</button><button class="btn" id="cfChange">Change folder…</button></div>
+    <p class="small muted" style="margin:0">Tip: choose a Google Drive / OneDrive folder to keep these files backed up automatically. The .meycdb backup does not include these files.</p></div>`:""}
   <div class="card"><h2>💾 Backup &amp; restore</h2>
     <p class="small" style="margin-top:0">Everything — clients, matters, notes, quotations, invoices <b>and all uploaded documents</b> — is stored only on this computer. Export a backup regularly to an external drive or cloud folder (Google Drive / OneDrive). ${usage?`<br><span class="muted">Storage: ${usage}</span>`:""}</p>
     <div class="toolbar"><button class="btn gold" id="b_exp">⬇ Export full backup (.meycdb)</button><button class="btn" id="b_imp">⬆ Restore from backup…</button><input type="file" id="b_file" accept=".meycdb,.json" hidden><button class="btn" id="b_csv">Export clients &amp; matters (CSV)</button></div>
@@ -1058,11 +1138,14 @@ async function viewSettings(){
     if(n1===cur){ toast("New password is the same as the current one"); return; }
     await savePassword(n1); toast("Password changed"); render();
   };
+  if(DESKTOP){ window.meycdb.files.getBase().then(b=>$("#cfBase").textContent=b);
+    $("#cfOpenBase").onclick=async()=>window.meycdb.files.openFolder(null,"");
+    $("#cfChange").onclick=async()=>{ const b=await window.meycdb.files.chooseBase(); if(b){ $("#cfBase").textContent=b; toast("Client files folder changed"); } }; }
   $("#b_exp").onclick=exportBackup;
   $("#b_imp").onclick=()=>$("#b_file").click();
   $("#b_file").onchange=e=>{ const f=e.target.files[0]; if(f) importBackup(f); e.target.value=""; };
   $("#b_csv").onclick=exportCSV;
-  $("#b_wipe").onclick=async()=>{ if(prompt('Type ERASE to delete ALL clients, matters, documents and invoices on this computer.')!=="ERASE") return; const keepPw=await getSetting("adminPw",null); for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices"]) await reqP(tx(s,"readwrite").clear()); if(keepPw) await setSetting("adminPw",keepPw); toast("All data erased (admin password kept)"); go("dashboard"); };
+  $("#b_wipe").onclick=async()=>{ if(prompt('Type ERASE to delete ALL clients, matters, documents and invoices on this computer.')!=="ERASE") return; const keepPw=await getSetting("adminPw",null); for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices","cfiles"]) await reqP(tx(s,"readwrite").clear()); if(keepPw) await setSetting("adminPw",keepPw); toast("All data erased (admin password kept)"); go("dashboard"); };
 }
 
 function blobToB64(blob){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); }); }
@@ -1092,7 +1175,7 @@ async function importBackup(file){
   if(mode==="replace" && !confirm("Really replace ALL current data? Current records not in the backup will be lost.")) return;
   toast("Restoring…");
   const keepPw=await getSetting("adminPw",null);
-  if(mode==="replace") for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices"]) await reqP(tx(s,"readwrite").clear());
+  if(mode==="replace") for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices","cfiles"]) await reqP(tx(s,"readwrite").clear());
   for(const s of ["clients","matters","docs","activity","settings","quotes","invoices"]) for(const r of (data[s]||[])) await put(s,r);
   for(const f of (data.files||[])) await put("files",{id:f.id,blob:b64ToBlob(f.b64,f.type)});
   if(keepPw) await setSetting("adminPw",keepPw); // the backup never changes this computer's password

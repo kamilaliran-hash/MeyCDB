@@ -49,6 +49,73 @@ ipcMain.handle("save-pdf", async (_e, { html, filename }) => {
   }
 });
 
+// ---------------- Client file folders ----------------
+const SECTIONS = { matters: "Matters", quotations: "Quotations", invoices: "Invoices" };
+const cfgFile = () => path.join(app.getPath("userData"), "config.json");
+function readCfg() { try { return JSON.parse(fs.readFileSync(cfgFile(), "utf8")); } catch { return {}; } }
+function writeCfg(c) { fs.writeFileSync(cfgFile(), JSON.stringify(c, null, 2)); }
+function baseDir() {
+  const b = readCfg().clientFilesDir || path.join(app.getPath("documents"), "MeyCDB Client Files");
+  fs.mkdirSync(b, { recursive: true });
+  return b;
+}
+const clean = s => String(s || "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "").slice(0, 80);
+// Folder is found by client number so it survives a client being renamed.
+function clientDir(client) {
+  const base = baseDir(), no = clean(client.clientNo) || "C00000";
+  const hit = fs.readdirSync(base, { withFileTypes: true }).find(d => d.isDirectory() && (d.name === no || d.name.startsWith(no + " ")));
+  const dir = path.join(base, hit ? hit.name : `${no} - ${clean(client.name) || "Client"}`);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+function sectionDir(client, section) {
+  if (!SECTIONS[section]) throw new Error("Bad section");
+  const d = path.join(clientDir(client), SECTIONS[section]);
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+function filePath(client, section, name) {
+  const dir = sectionDir(client, section), f = path.join(dir, path.basename(String(name)));
+  if (path.dirname(f) !== dir) throw new Error("Bad file name");
+  if (!fs.existsSync(f)) throw new Error("File not found — it may have been moved or deleted in Windows Explorer.");
+  return f;
+}
+ipcMain.handle("cf-base", () => baseDir());
+ipcMain.handle("cf-choose-base", async () => {
+  const r = await dialog.showOpenDialog(win, { title: "Choose folder for client files", defaultPath: baseDir(), properties: ["openDirectory", "createDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const c = readCfg(); c.clientFilesDir = r.filePaths[0]; writeCfg(c);
+  return baseDir();
+});
+ipcMain.handle("cf-list", (_e, { client, section }) => {
+  const dir = sectionDir(client, section);
+  return fs.readdirSync(dir, { withFileTypes: true }).filter(d => d.isFile() && !d.name.startsWith("~$") && d.name !== "desktop.ini" && d.name !== "Thumbs.db")
+    .map(d => { const st = fs.statSync(path.join(dir, d.name)); return { name: d.name, size: st.size, mtime: st.mtime.toISOString() }; })
+    .sort((a, b) => b.mtime.localeCompare(a.mtime));
+});
+ipcMain.handle("cf-save", (_e, { client, section, name, data }) => {
+  const dir = sectionDir(client, section);
+  let base = clean(path.basename(String(name))) || "file", ext = path.extname(base), stem = base.slice(0, base.length - ext.length), n = 1, f;
+  f = path.join(dir, base);
+  while (fs.existsSync(f)) f = path.join(dir, `${stem} (${n++})${ext}`);
+  fs.writeFileSync(f, Buffer.from(data));
+  return path.basename(f);
+});
+ipcMain.handle("cf-open", async (_e, { client, section, name }) => {
+  const err = await shell.openPath(filePath(client, section, name));
+  if (err) throw new Error(err);
+  return true;
+});
+ipcMain.handle("cf-delete", async (_e, { client, section, name }) => {
+  const f = filePath(client, section, name);
+  try { await shell.trashItem(f); } catch { fs.unlinkSync(f); }   // goes to Recycle Bin when possible
+  return true;
+});
+ipcMain.handle("cf-folder", async (_e, { client, section }) => {
+  await shell.openPath(!client ? baseDir() : section ? sectionDir(client, section) : clientDir(client));
+  return true;
+});
+
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 app.whenReady().then(() => {
