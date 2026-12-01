@@ -102,6 +102,12 @@ tr.click:hover td{background:#fbf8ec}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px}
 .tabs a{padding:8px 14px;cursor:pointer;border-bottom:2px solid transparent;color:var(--muted)}
 .tabs a.active{border-color:var(--gold);color:var(--navy);font-weight:600}
+table.items th{padding:5px 6px}table.items td{padding:4px 4px;border:0}
+table.items input,table.items select{padding:6px 7px}
+.totbox{display:grid;grid-template-columns:1fr 140px;gap:4px 12px;margin-left:auto;width:340px;background:#fafbfc;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.totbox div:nth-child(even){text-align:right}
+.b-Draft{background:#eef1f6}.b-Sent{background:#e6f0fb;color:var(--info)}.b-Accepted,.b-Paid{background:#e8f5ee;color:var(--ok)}.b-Rejected,.b-Cancelled{background:#fdecea;color:var(--bad)}.b-Expired{background:#f1f1f1;color:#666}.b-Unpaid{background:#fdecea;color:var(--bad)}.b-PartiallyPaid{background:#fff4e0;color:var(--warn)}
+.about{display:flex;gap:18px;align-items:center}.about .logo{width:72px;height:72px;font-size:18px;border-radius:14px}
 @media(max-width:900px){aside{width:64px}.brand div,nav a span.t,.side-foot{display:none}.stats{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}.gsearch input{width:180px}}
 @media print{aside,header.top,.btn,.drop{display:none!important}.content{padding:0}}
 </style>
@@ -115,9 +121,10 @@ tr.click:hover td{background:#fbf8ec}
       <a data-view="clients"><span class="ic">👤</span><span class="t">Clients</span></a>
       <a data-view="matters"><span class="ic">⚖</span><span class="t">Matters / Jobs</span></a>
       <a data-view="documents"><span class="ic">📄</span><span class="t">Documents</span></a>
+      <a data-view="billing"><span class="ic">🧾</span><span class="t">Quotations &amp; Invoices</span></a>
       <a data-view="settings"><span class="ic">⚙</span><span class="t">Settings &amp; Backup</span></a>
     </nav>
-    <div class="side-foot">Data stored offline on this computer.<br>Back up regularly.</div>
+    <div class="side-foot">Data stored offline on this computer.<br>Back up regularly.<br><span style="color:#c9a227">Developer: Kamil</span></div>
   </aside>
   <main>
     <header class="top">
@@ -145,12 +152,13 @@ tr.click:hover td{background:#fbf8ec}
    Storage: IndexedDB (documents saved as Blobs on this PC)
    ========================================================= */
 
+const APP_VERSION="1.1.0";
 const MATTER_TYPES = ["Conveyancing","Litigation (Civil)","Litigation (Criminal)","Corporate / Commercial","Banking / Loan","Probate & Estate","Family / Divorce","Employment","Intellectual Property","Tenancy","Debt Recovery","Others"];
 const MATTER_STATUS = ["Open","In Progress","Pending","On Hold","Closed"];
 const DOC_CATEGORIES = ["Agreement / Contract","Court Filing / Pleading","Court Order / Judgment","Correspondence / Letter","Client ID / KYC","Title / Land Document","Company Document (SSM)","Evidence / Exhibit","Invoice / Receipt","Statutory Declaration / Affidavit","Notes / Memo","Others"];
 
 /* ---------------- IndexedDB layer ---------------- */
-const DB_NAME = "meycdb", DB_VER = 1;
+const DB_NAME = "meycdb", DB_VER = 2;
 let db;
 function openDB(){
   return new Promise((res,rej)=>{
@@ -163,6 +171,8 @@ function openDB(){
       if(!d.objectStoreNames.contains("files")) d.createObjectStore("files",{keyPath:"id"}); // blob store, separate so listing is fast
       if(!d.objectStoreNames.contains("activity")){ const s=d.createObjectStore("activity",{keyPath:"id"}); s.createIndex("matterId","matterId"); }
       if(!d.objectStoreNames.contains("settings")) d.createObjectStore("settings",{keyPath:"key"});
+      if(!d.objectStoreNames.contains("quotes")){ const s=d.createObjectStore("quotes",{keyPath:"id"}); s.createIndex("clientId","clientId"); }
+      if(!d.objectStoreNames.contains("invoices")){ const s=d.createObjectStore("invoices",{keyPath:"id"}); s.createIndex("clientId","clientId"); }
     };
     r.onsuccess = ()=>{ db=r.result; res(db); };
     r.onerror = ()=>rej(r.error);
@@ -203,8 +213,8 @@ function hl(text,q){ const s=esc(text); if(!q) return s; const re=new RegExp("("
 async function sha256(t){ const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join(""); }
 
 /* ---------------- data cache ---------------- */
-let C={clients:[],matters:[],docs:[]};
-async function loadCache(){ [C.clients,C.matters,C.docs]=await Promise.all([getAll("clients"),getAll("matters"),getAll("docs")]); }
+let C={clients:[],matters:[],docs:[],quotes:[],invoices:[]};
+async function loadCache(){ [C.clients,C.matters,C.docs,C.quotes,C.invoices]=await Promise.all([getAll("clients"),getAll("matters"),getAll("docs"),getAll("quotes"),getAll("invoices")]); }
 const clientById = id => C.clients.find(c=>c.id===id);
 const matterById = id => C.matters.find(m=>m.id===id);
 async function logAct(matterId,text,clientId){ await put("activity",{id:uid(),matterId:matterId||"",clientId:clientId||"",text,at:nowISO()}); }
@@ -229,8 +239,8 @@ $("#gq").addEventListener("keydown",e=>{ if(e.key==="Enter"){ go("search"); } })
 $("#gq").addEventListener("input",()=>{ if($("#gq").value.trim().length>=2) { route={view:"search",id:null}; render(true); } });
 
 async function render(keepFocus){
-  document.querySelectorAll("#nav a").forEach(a=>a.classList.toggle("active",a.dataset.view===route.view || (route.view==="client"&&a.dataset.view==="clients") || (route.view==="matter"&&a.dataset.view==="matters")));
-  const V={dashboard:viewDashboard,clients:viewClients,client:viewClient,matters:viewMatters,matter:viewMatter,documents:viewDocuments,settings:viewSettings,search:viewSearch}[route.view]||viewDashboard;
+  document.querySelectorAll("#nav a").forEach(a=>a.classList.toggle("active",a.dataset.view===route.view || (route.view==="client"&&a.dataset.view==="clients") || (route.view==="matter"&&a.dataset.view==="matters") || (route.view==="bill"&&a.dataset.view==="billing")));
+  const V={dashboard:viewDashboard,clients:viewClients,client:viewClient,matters:viewMatters,matter:viewMatter,documents:viewDocuments,settings:viewSettings,search:viewSearch,billing:viewBilling,bill:viewBill}[route.view]||viewDashboard;
   await loadCache();
   await V(route.id);
   if(keepFocus) $("#gq").focus();
@@ -250,6 +260,7 @@ async function viewDashboard(){
     <div class="stat"><div class="n">${C.matters.filter(m=>m.status==="Closed").length}</div><div class="l">Closed Matters</div></div>
     <div class="stat"><div class="n">${C.docs.length}</div><div class="l">Documents</div></div>
   </div>
+  ${C.invoices.length?`<div class="card" style="display:flex;gap:30px;align-items:center;cursor:pointer" id="dBill"><b>🧾 Billing</b><span>Invoiced <b>${fmtRM(C.invoices.filter(i=>invStatus(i)!=="Cancelled").reduce((s,i)=>s+billCalc(i).total,0))}</b></span><span>Outstanding <b style="color:var(--bad)">${fmtRM(C.invoices.filter(i=>invStatus(i)!=="Cancelled").reduce((s,i)=>s+billCalc(i).balance,0))}</b></span><span>Open quotations <b>${C.quotes.filter(q=>q.status==="Draft"||q.status==="Sent").length}</b></span></div>`:""}
   <div class="toolbar"><button class="btn primary" id="dNewClient">＋ New Client</button><button class="btn gold" id="dNewMatter">＋ New Matter / Job</button></div>
   <div class="grid2">
     <div class="card"><h2>📅 Upcoming dates (hearing / deadline)</h2>
@@ -261,6 +272,7 @@ async function viewDashboard(){
   </div>
   <div class="card"><h2>⚖ Active matters</h2>${matterTable(open.slice().sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||"")).slice(0,10))}</div>`;
   $("#dNewClient").onclick=()=>clientForm();
+  if($("#dBill")) $("#dBill").onclick=()=>go("billing");
   $("#dNewMatter").onclick=()=>matterForm();
   bindRows();
 }
@@ -347,15 +359,22 @@ async function viewClient(id){
         <div>Closed</div><div>${ms.filter(m=>m.status==="Closed").length}</div>
         <div>Documents</div><div>${docs.length} (${fmtSize(docs.reduce((s,d)=>s+(d.size||0),0))})</div>
         <div>Total fees quoted</div><div>${fmtRM(ms.reduce((s,m)=>s+(Number(m.fee)||0),0))}</div>
+        <div>Invoiced</div><div>${fmtRM(C.invoices.filter(i=>i.clientId===id&&i.status!=="Cancelled").reduce((s,i)=>s+billCalc(i).total,0))}</div>
+        <div>Outstanding</div><div style="color:var(--bad);font-weight:600">${fmtRM(C.invoices.filter(i=>i.clientId===id&&i.status!=="Cancelled").reduce((s,i)=>s+billCalc(i).balance,0))}</div>
       </div>
     </div>
   </div>
-  <div class="card"><h2>⚖ Matters / jobs for this client<span class="sp"></span><button class="btn gold sm" id="newM">＋ New Matter</button></h2>${matterTable(ms)}</div>`;
+  <div class="card"><h2>⚖ Matters / jobs for this client<span class="sp"></span><button class="btn gold sm" id="newM">＋ New Matter</button></h2>${matterTable(ms)}</div>
+  <div class="card"><h2>📝 Quotations<span class="sp"></span><button class="btn gold sm" id="newQ">＋ New Quotation</button></h2>${billTable("quote",C.quotes.filter(q=>q.clientId===id))}</div>
+  <div class="card"><h2>🧾 Invoices<span class="sp"></span><button class="btn gold sm" id="newI">＋ New Invoice</button></h2>${billTable("invoice",C.invoices.filter(q=>q.clientId===id))}</div>`;
+  $("#newQ").onclick=()=>billForm("quote",null,id);
+  $("#newI").onclick=()=>billForm("invoice",null,id);
   $("[data-go]").onclick=()=>go("clients");
   $("#editC").onclick=()=>clientForm(c);
   $("#newM").onclick=()=>matterForm(null,id);
   $("#delC").onclick=async()=>{
     if(ms.length){ alert("This client still has "+ms.length+" matter(s). Delete or reassign those matters first."); return; }
+    if(C.quotes.some(q=>q.clientId===id)||C.invoices.some(q=>q.clientId===id)){ alert("This client has quotations / invoices. Delete those first."); return; }
     if(!confirm("Delete client "+c.name+"? This cannot be undone.")) return;
     await del("clients",id); await logAct("",`Client ${c.name} deleted`,id); toast("Client deleted"); go("clients");
   };
@@ -445,7 +464,7 @@ async function viewMatter(id){
   $("#view").innerHTML=`
   <div class="crumb"><a id="cr1">Matters</a> › ${c?`<a id="cr2">${esc(c.name)}</a> › `:""}${esc(m.matterNo)}</div>
   <div class="card">
-    <h2>⚖ ${esc(m.title)} ${badge(m.status)}<span class="sp"></span><button class="btn sm" id="editM">Edit</button><button class="btn sm" id="printM">Print</button><button class="btn sm danger" id="delM">Delete</button></h2>
+    <h2>⚖ ${esc(m.title)} ${badge(m.status)}<span class="sp"></span><button class="btn sm" id="qM">＋ Quotation</button><button class="btn sm" id="iM">＋ Invoice</button><button class="btn sm" id="editM">Edit</button><button class="btn sm" id="printM">Print</button><button class="btn sm danger" id="delM">Delete</button></h2>
     <div class="grid2">
       <div class="kv">
         <div>Matter No.</div><div><b>${esc(m.matterNo)}</b>${m.fileRef?` <span class="muted small">(ref: ${esc(m.fileRef)})</span>`:""}</div>
@@ -475,6 +494,8 @@ async function viewMatter(id){
   $("#cr1").onclick=()=>go("matters");
   if(c){ $("#cr2").onclick=()=>go("client",c.id); $("#toC").onclick=()=>go("client",c.id); }
   $("#editM").onclick=()=>matterForm(m);
+  $("#qM").onclick=()=>billForm("quote",null,m.clientId,m.id);
+  $("#iM").onclick=()=>billForm("invoice",null,m.clientId,m.id);
   $("#printM").onclick=()=>window.print();
   $("#delM").onclick=async()=>{
     if(!confirm(`Delete matter ${m.matterNo} and ALL ${docs.length} document(s) in it? This cannot be undone.`)) return;
@@ -643,41 +664,387 @@ async function viewSearch(){
   bindRows(); bindDocActions();
 }
 
+/* ---------------- Quotations & Invoices ---------------- */
+const BILL = {
+  quote:  {label:"Quotation", plural:"Quotations", store:"quotes",   prefixKey:"quotePrefix", defPrefix:"QT",  statuses:["Draft","Sent","Accepted","Rejected","Expired"]},
+  invoice:{label:"Invoice",   plural:"Invoices",   store:"invoices", prefixKey:"invPrefix",   defPrefix:"INV", statuses:["Unpaid","Partially Paid","Paid","Cancelled"]}
+};
+const PAY_METHODS=["Bank Transfer / IBG","DuitNow / Online (FPX)","Cheque","Cash","Credit / Debit Card","Others"];
+const r2 = n => Math.round((Number(n)||0)*100)/100;
+
+function billCalc(b){
+  const items=b.items||[];
+  const fees=r2(items.filter(i=>i.kind!=="Disbursement").reduce((s,i)=>s+r2((Number(i.qty)||0)*(Number(i.price)||0)),0));
+  const disb=r2(items.filter(i=>i.kind==="Disbursement").reduce((s,i)=>s+r2((Number(i.qty)||0)*(Number(i.price)||0)),0));
+  const discount=Math.min(r2(b.discount),fees);
+  const taxable=r2(fees-discount);
+  const tax=b.taxOn?r2(taxable*(Number(b.taxRate)||0)/100):0;
+  const total=r2(taxable+tax+disb);
+  const paid=r2((b.payments||[]).reduce((s,p)=>s+(Number(p.amount)||0),0));
+  return {fees,disb,discount,taxable,tax,total,paid,balance:r2(total-paid)};
+}
+function invStatus(inv){
+  if(inv.status==="Cancelled") return "Cancelled";
+  const c=billCalc(inv);
+  if(c.total>0&&c.balance<=0.004) return "Paid";
+  if(c.paid>0) return "Partially Paid";
+  return "Unpaid";
+}
+async function nextBillNo(kind){
+  const prefix=await getSetting(BILL[kind].prefixKey,BILL[kind].defPrefix), yr=new Date().getFullYear();
+  let seq=await getSetting(`seq_${kind}_${yr}`,0); seq++; await setSetting(`seq_${kind}_${yr}`,seq);
+  return `${prefix}/${yr}/${String(seq).padStart(4,"0")}`;
+}
+
+function billTable(kind,list,showClient){
+  if(!list.length) return `<div class="empty">No ${BILL[kind].plural.toLowerCase()} yet.</div>`;
+  list=list.slice().sort((a,b)=>(b.no||"").localeCompare(a.no||""));
+  return `<table><tr><th>${BILL[kind].label} No.</th>${showClient?"<th>Client</th>":""}<th>Matter</th><th>Date</th><th>${kind==="quote"?"Valid until":"Due date"}</th><th style="text-align:right">Total</th>${kind==="invoice"?'<th style="text-align:right">Balance</th>':""}<th>Status</th></tr>
+  ${list.map(b=>{const c=billCalc(b),cl=clientById(b.clientId),m=matterById(b.matterId);const st=kind==="invoice"?invStatus(b):b.status;
+    return `<tr class="click" data-bill="${kind}:${b.id}"><td><b>${esc(b.no)}</b></td>${showClient?`<td>${esc(cl?cl.name:"—")}</td>`:""}<td class="small">${esc(m?m.matterNo:"—")}</td><td class="small">${fmtDate(b.date)}</td><td class="small">${fmtDate(kind==="quote"?b.validUntil:b.dueDate)}</td><td style="text-align:right">${fmtRM(c.total)}</td>${kind==="invoice"?`<td style="text-align:right;${c.balance>0&&st!=="Cancelled"?"color:var(--bad);font-weight:600":""}">${fmtRM(st==="Cancelled"?0:c.balance)}</td>`:""}<td>${badge(st)}</td></tr>`}).join("")}</table>`;
+}
+document.addEventListener("click",e=>{ const r=e.target.closest("tr[data-bill]"); if(r&&!e.target.closest("button")) go("bill",r.dataset.bill); });
+
+let billTab="invoice", billFilter={q:"",st:""};
+async function viewBilling(){
+  setTitle("Quotations & Invoices");
+  const live=C.invoices.filter(i=>invStatus(i)!=="Cancelled");
+  const sum=f=>live.reduce((s,i)=>s+billCalc(i)[f],0);
+  const overdue=live.filter(i=>invStatus(i)!=="Paid"&&i.dueDate&&i.dueDate<today());
+  $("#view").innerHTML=`
+  <div class="stats">
+    <div class="stat"><div class="n" style="font-size:20px">${fmtRM(sum("total"))}</div><div class="l">Total invoiced</div></div>
+    <div class="stat"><div class="n" style="font-size:20px">${fmtRM(sum("paid"))}</div><div class="l">Received</div></div>
+    <div class="stat" style="border-left-color:var(--bad)"><div class="n" style="font-size:20px">${fmtRM(sum("balance"))}</div><div class="l">Outstanding</div></div>
+    <div class="stat" style="border-left-color:var(--warn)"><div class="n">${overdue.length}</div><div class="l">Overdue invoices</div></div>
+  </div>
+  <div class="toolbar"><button class="btn gold" id="bNewQ">＋ New Quotation</button><button class="btn primary" id="bNewI">＋ New Invoice</button><span class="sp"></span>
+    <input id="bq" placeholder="Filter by no., client, matter…" value="${esc(billFilter.q)}" style="width:240px"><select id="bst"></select></div>
+  <div class="card"><div class="tabs"><a data-bt="invoice" class="${billTab==="invoice"?"active":""}">🧾 Invoices (${C.invoices.length})</a><a data-bt="quote" class="${billTab==="quote"?"active":""}">📝 Quotations (${C.quotes.length})</a></div><div id="blist"></div></div>`;
+  $("#bNewQ").onclick=()=>billForm("quote");
+  $("#bNewI").onclick=()=>billForm("invoice");
+  document.querySelectorAll("[data-bt]").forEach(t=>t.onclick=()=>{billTab=t.dataset.bt;billFilter.st="";viewBilling();});
+  $("#bst").innerHTML=`<option value="">All status</option>${opts(BILL[billTab].statuses,billFilter.st)}`;
+  const draw=()=>{
+    const q=billFilter.q.toLowerCase();
+    const list=(billTab==="quote"?C.quotes:C.invoices).filter(b=>{const cl=clientById(b.clientId),m=matterById(b.matterId);const st=billTab==="invoice"?invStatus(b):b.status;
+      return (!billFilter.st||st===billFilter.st)&&(!q||[b.no,cl&&cl.name,m&&m.matterNo,m&&m.title].join(" ").toLowerCase().includes(q));});
+    $("#blist").innerHTML=billTable(billTab,list,true);
+  };
+  draw();
+  $("#bq").oninput=e=>{billFilter.q=e.target.value;draw();};
+  $("#bst").onchange=e=>{billFilter.st=e.target.value;draw();};
+}
+
+async function billForm(kind,b,presetClient,presetMatter){
+  if(!C.clients.length){ toast("Add a client first"); clientForm(); return; }
+  const isNew=!b;
+  const taxRate=await getSetting("taxRate",8), taxOnDef=await getSetting("taxOn",true);
+  const terms=await getSetting(kind==="quote"?"quoteTerms":"invTerms","");
+  const days=Number(await getSetting(kind==="quote"?"quoteValidDays":"invDueDays",kind==="quote"?30:14));
+  if(isNew){
+    const d=new Date(); d.setDate(d.getDate()+days);
+    b={clientId:presetClient||"",matterId:presetMatter||"",date:today(),status:BILL[kind].statuses[0],items:[{desc:"Professional fee",kind:"Professional Fee",qty:1,price:""}],discount:"",taxOn:taxOnDef,taxRate,notes:"",terms,payments:[]};
+    if(kind==="quote") b.validUntil=d.toISOString().slice(0,10); else b.dueDate=d.toISOString().slice(0,10);
+  }
+  let items=JSON.parse(JSON.stringify(b.items||[]));
+  const clientOpts=C.clients.slice().sort((a,c)=>a.name.localeCompare(c.name)).map(c=>`<option value="${c.id}" ${c.id===b.clientId?"selected":""}>${esc(c.name)} (${esc(c.clientNo)})</option>`).join("");
+  openModal(`${isNew?"New":"Edit"} ${BILL[kind].label}${b.no?" "+b.no:""}`,`
+  <div class="form">
+    <div class="full"><label class="req">Client</label><select id="q_client"><option value="">— select client —</option>${clientOpts}</select></div>
+    <div><label>Matter (optional)</label><select id="q_matter"></select></div>
+    <div><label>Your reference / subject</label><input id="q_subj" value="${esc(b.subject)}" placeholder="e.g. Sale & purchase of property"></div>
+    <div><label>Date</label><input id="q_date" type="date" value="${esc(b.date)}"></div>
+    <div><label>${kind==="quote"?"Valid until":"Due date"}</label><input id="q_due" type="date" value="${esc(kind==="quote"?b.validUntil:b.dueDate)}"></div>
+    ${kind==="quote"?`<div><label>Status</label><select id="q_status">${opts(BILL.quote.statuses,b.status)}</select></div><div></div>`:""}
+    <div class="full"><label>Items</label>
+      <table class="items" id="q_items"></table>
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn sm" id="q_addF">＋ Professional fee</button><button class="btn sm" id="q_addD">＋ Disbursement</button></div>
+    </div>
+    <div><label>Discount on fees (RM)</label><input id="q_disc" type="number" step="0.01" value="${esc(b.discount)}"></div>
+    <div><label>Service Tax (SST) on fees</label><div style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="q_taxOn" style="width:auto" ${b.taxOn?"checked":""}><input id="q_taxRate" type="number" step="0.01" value="${esc(b.taxRate)}" style="width:90px"> %</div></div>
+    <div class="full" id="q_totals"></div>
+    <div class="full"><label>Notes (shown on document)</label><textarea id="q_notes">${esc(b.notes)}</textarea></div>
+    <div class="full"><label>Terms &amp; conditions</label><textarea id="q_terms">${esc(b.terms)}</textarea></div>
+  </div>`,
+  async()=>{
+    const clientId=$("#q_client").value; if(!clientId){ toast("Please select a client"); return false; }
+    readItems(); const clean=items.filter(i=>String(i.desc).trim()||Number(i.price));
+    if(!clean.length){ toast("Add at least one item"); return false; }
+    const obj={...b,clientId,matterId:$("#q_matter").value,subject:$("#q_subj").value.trim(),date:$("#q_date").value,items:clean,discount:$("#q_disc").value,taxOn:$("#q_taxOn").checked,taxRate:$("#q_taxRate").value,notes:$("#q_notes").value.trim(),terms:$("#q_terms").value.trim(),updatedAt:nowISO()};
+    if(kind==="quote"){ obj.validUntil=$("#q_due").value; obj.status=$("#q_status").value; } else obj.dueDate=$("#q_due").value;
+    if(isNew){ obj.id=uid(); obj.kind=kind; obj.no=await nextBillNo(kind); obj.createdAt=nowISO(); }
+    if(kind==="invoice"&&obj.status!=="Cancelled") obj.status=invStatus(obj);
+    await put(BILL[kind].store,obj);
+    await logAct(obj.matterId,`${BILL[kind].label} ${obj.no} ${isNew?"created":"updated"} — ${fmtRM(billCalc(obj).total)}`,clientId);
+    toast(`${BILL[kind].label} saved`); go("bill",`${kind}:${obj.id}`);
+  });
+  const fillMatters=()=>{ const cid=$("#q_client").value; $("#q_matter").innerHTML=`<option value="">— none —</option>`+C.matters.filter(m=>m.clientId===cid).map(m=>`<option value="${m.id}" ${m.id===b.matterId?"selected":""}>${esc(m.matterNo)} — ${esc(m.title)}</option>`).join(""); };
+  fillMatters(); $("#q_client").onchange=fillMatters;
+  function readItems(){ document.querySelectorAll("#q_items tr[data-i]").forEach(r=>{ const i=items[r.dataset.i]; i.desc=r.querySelector(".i_d").value; i.kind=r.querySelector(".i_k").value; i.qty=r.querySelector(".i_q").value; i.price=r.querySelector(".i_p").value; }); }
+  function drawItems(){
+    $("#q_items").innerHTML=`<tr><th>Description</th><th style="width:130px">Type</th><th style="width:60px">Qty</th><th style="width:110px">Unit price (RM)</th><th style="width:100px;text-align:right">Amount</th><th style="width:30px"></th></tr>`+
+    items.map((i,n)=>`<tr data-i="${n}"><td><input class="i_d" value="${esc(i.desc)}"></td><td><select class="i_k">${opts(["Professional Fee","Disbursement"],i.kind)}</select></td><td><input class="i_q" type="number" step="any" value="${esc(i.qty)}"></td><td><input class="i_p" type="number" step="0.01" value="${esc(i.price)}"></td><td class="i_a" style="text-align:right"></td><td><button class="btn sm danger i_x" title="Remove">✕</button></td></tr>`).join("");
+    document.querySelectorAll("#q_items .i_x").forEach(x=>x.onclick=e=>{ e.preventDefault(); readItems(); items.splice(+x.closest("tr").dataset.i,1); drawItems(); });
+    document.querySelectorAll("#q_items input,#q_items select").forEach(x=>x.oninput=x.onchange=totals);
+    totals();
+  }
+  function totals(){
+    readItems();
+    document.querySelectorAll("#q_items tr[data-i]").forEach(r=>{ const i=items[r.dataset.i]; r.querySelector(".i_a").textContent=fmtRM(r2((Number(i.qty)||0)*(Number(i.price)||0))).replace("RM ",""); });
+    const c=billCalc({items,discount:$("#q_disc").value,taxOn:$("#q_taxOn").checked,taxRate:$("#q_taxRate").value,payments:b.payments});
+    $("#q_totals").innerHTML=`<div class="totbox"><div>Professional fees</div><div>${fmtRM(c.fees)}</div>${c.discount?`<div>Less discount</div><div>(${fmtRM(c.discount)})</div>`:""}${c.tax?`<div>Service Tax ${esc($("#q_taxRate").value)}%</div><div>${fmtRM(c.tax)}</div>`:""}<div>Disbursements</div><div>${fmtRM(c.disb)}</div><div><b>Total</b></div><div><b>${fmtRM(c.total)}</b></div></div>`;
+  }
+  $("#q_addF").onclick=e=>{e.preventDefault();readItems();items.push({desc:"",kind:"Professional Fee",qty:1,price:""});drawItems();};
+  $("#q_addD").onclick=e=>{e.preventDefault();readItems();items.push({desc:"",kind:"Disbursement",qty:1,price:""});drawItems();};
+  ["q_disc","q_taxOn","q_taxRate"].forEach(id=>{ $("#"+id).oninput=$("#"+id).onchange=totals; });
+  $("#modal").style.width="860px";
+  drawItems();
+}
+
+async function viewBill(ref){
+  const [kind,id]=String(ref).split(":"); const K=BILL[kind]; if(!K){ go("billing"); return; }
+  const b=(kind==="quote"?C.quotes:C.invoices).find(x=>x.id===id); if(!b){ go("billing"); return; }
+  const cl=clientById(b.clientId), m=matterById(b.matterId), c=billCalc(b), st=kind==="invoice"?invStatus(b):b.status;
+  setTitle(`${K.label} ${b.no}`);
+  const linkedInv=kind==="quote"?C.invoices.filter(i=>i.fromQuoteId===b.id):[];
+  const fromQ=kind==="invoice"&&b.fromQuoteId?C.quotes.find(q=>q.id===b.fromQuoteId):null;
+  $("#view").innerHTML=`
+  <div class="crumb"><a id="cr1">Quotations &amp; Invoices</a> › ${cl?`<a id="cr2">${esc(cl.name)}</a> › `:""}${esc(b.no)}</div>
+  <div class="card"><h2>${kind==="quote"?"📝":"🧾"} ${K.label} ${esc(b.no)} ${badge(st)}<span class="sp"></span>
+    <button class="btn gold sm" id="pdfB">⬇ Save PDF</button><button class="btn sm" id="prnB">🖨 Print</button>
+    ${kind==="quote"?`<button class="btn primary sm" id="toInv">→ Convert to Invoice</button>`:`${st!=="Cancelled"&&st!=="Paid"?`<button class="btn primary sm" id="payB">＋ Record Payment</button>`:""}`}
+    <button class="btn sm" id="editB">Edit</button><button class="btn sm" id="dupB">Duplicate</button>
+    ${kind==="invoice"?`<button class="btn sm" id="cancB">${st==="Cancelled"?"Reinstate":"Cancel"}</button>`:""}<button class="btn sm danger" id="delB">Delete</button></h2>
+    <div class="grid2"><div class="kv">
+      <div>Client</div><div>${cl?`<a style="color:var(--info);cursor:pointer" id="toCl">${esc(cl.name)}</a>`:"—"}</div>
+      <div>Matter</div><div>${m?`<a style="color:var(--info);cursor:pointer" id="toM">${esc(m.matterNo)}</a> ${esc(m.title)}`:"—"}</div>
+      <div>Subject</div><div>${esc(b.subject)||"—"}</div>
+      ${fromQ?`<div>From quotation</div><div><a style="color:var(--info);cursor:pointer" id="toQ">${esc(fromQ.no)}</a></div>`:""}
+      ${linkedInv.length?`<div>Invoiced as</div><div>${linkedInv.map(i=>`<a style="color:var(--info);cursor:pointer" data-goinv="${i.id}">${esc(i.no)}</a>`).join(", ")}</div>`:""}
+    </div><div class="kv">
+      <div>Date</div><div>${fmtDate(b.date)}</div>
+      <div>${kind==="quote"?"Valid until":"Due date"}</div><div>${fmtDate(kind==="quote"?b.validUntil:b.dueDate)}${kind==="invoice"&&st!=="Paid"&&st!=="Cancelled"&&b.dueDate&&b.dueDate<today()?' <span class="badge" style="background:#fdecea;color:var(--bad)">OVERDUE</span>':""}</div>
+      <div>Total</div><div><b>${fmtRM(c.total)}</b></div>
+      ${kind==="invoice"?`<div>Paid</div><div>${fmtRM(c.paid)}</div><div>Balance</div><div style="font-weight:700;color:${c.balance>0?"var(--bad)":"var(--ok)"}">${fmtRM(c.balance)}</div>`:""}
+    </div></div>
+  </div>
+  <div class="card" style="padding:0;overflow:hidden"><iframe id="docPrev" style="width:100%;height:1100px;border:0;background:#888"></iframe></div>
+  ${kind==="invoice"?`<div class="card"><h2>💰 Payments received</h2>${(b.payments||[]).length?`<table><tr><th>Date</th><th>Method</th><th>Reference</th><th style="text-align:right">Amount</th><th></th></tr>${b.payments.map((p,n)=>`<tr><td>${fmtDate(p.date)}</td><td>${esc(p.method)}</td><td>${esc(p.ref)}</td><td style="text-align:right">${fmtRM(p.amount)}</td><td><div class="actions"><button class="btn sm" data-rcpt="${n}">Receipt PDF</button><button class="btn sm danger" data-delpay="${n}">✕</button></div></td></tr>`).join("")}</table>`:`<div class="empty">No payments recorded.</div>`}</div>`:""}`;
+  const html=await billHTML(kind,b);
+  $("#docPrev").srcdoc=html;
+  $("#cr1").onclick=()=>{billTab=kind;go("billing");};
+  if(cl){ $("#cr2").onclick=()=>go("client",cl.id); $("#toCl").onclick=()=>go("client",cl.id); }
+  if(m) $("#toM").onclick=()=>go("matter",m.id);
+  if(fromQ) $("#toQ").onclick=()=>go("bill","quote:"+fromQ.id);
+  document.querySelectorAll("[data-goinv]").forEach(a=>a.onclick=()=>go("bill","invoice:"+a.dataset.goinv));
+  const fname=`${K.label} ${b.no.replace(/[\/\\:*?"<>|]/g,"-")}${cl?" - "+cl.name.replace(/[\/\\:*?"<>|]/g,""):""}.pdf`;
+  $("#pdfB").onclick=()=>savePDF(html,fname);
+  $("#prnB").onclick=()=>{ const f=$("#docPrev"); f.contentWindow.focus(); f.contentWindow.print(); };
+  $("#editB").onclick=()=>billForm(kind,b);
+  $("#dupB").onclick=async()=>{ const n={...JSON.parse(JSON.stringify(b)),id:uid(),no:await nextBillNo(kind),date:today(),payments:[],status:K.statuses[0],createdAt:nowISO(),updatedAt:nowISO()}; delete n.fromQuoteId; await put(K.store,n); toast(`Duplicated as ${n.no}`); go("bill",`${kind}:${n.id}`); };
+  $("#delB").onclick=async()=>{ if(!confirm(`Delete ${K.label.toLowerCase()} ${b.no}? This cannot be undone.`)) return; await del(K.store,b.id); await logAct(b.matterId,`${K.label} ${b.no} deleted`,b.clientId); toast("Deleted"); billTab=kind; go("billing"); };
+  if(kind==="quote") $("#toInv").onclick=async()=>{
+    if(linkedInv.length&&!confirm(`This quotation was already invoiced as ${linkedInv.map(i=>i.no).join(", ")}. Create another invoice?`)) return;
+    const days=Number(await getSetting("invDueDays",14)); const d=new Date(); d.setDate(d.getDate()+days);
+    const inv={id:uid(),kind:"invoice",no:await nextBillNo("invoice"),clientId:b.clientId,matterId:b.matterId,subject:b.subject,date:today(),dueDate:d.toISOString().slice(0,10),items:JSON.parse(JSON.stringify(b.items)),discount:b.discount,taxOn:b.taxOn,taxRate:b.taxRate,notes:b.notes,terms:await getSetting("invTerms",""),payments:[],status:"Unpaid",fromQuoteId:b.id,createdAt:nowISO(),updatedAt:nowISO()};
+    await put("invoices",inv); b.status="Accepted"; b.updatedAt=nowISO(); await put("quotes",b);
+    await logAct(b.matterId,`Quotation ${b.no} converted to invoice ${inv.no}`,b.clientId);
+    toast(`Invoice ${inv.no} created`); go("bill","invoice:"+inv.id);
+  };
+  if(kind==="invoice"){
+    if($("#payB")) $("#payB").onclick=()=>paymentForm(b);
+    $("#cancB").onclick=async()=>{ if(st!=="Cancelled"&&!confirm(`Cancel invoice ${b.no}? It will no longer count as outstanding.`)) return; b.status=st==="Cancelled"?"Unpaid":"Cancelled"; if(b.status!=="Cancelled") b.status=invStatus(b); b.updatedAt=nowISO(); await put("invoices",b); await logAct(b.matterId,`Invoice ${b.no} ${b.status==="Cancelled"?"cancelled":"reinstated"}`,b.clientId); render(); };
+    document.querySelectorAll("[data-delpay]").forEach(x=>x.onclick=async()=>{ const p=b.payments[+x.dataset.delpay]; if(!confirm(`Remove payment of ${fmtRM(p.amount)} on ${fmtDate(p.date)}?`)) return; b.payments.splice(+x.dataset.delpay,1); b.status=invStatus(b); await put("invoices",b); await logAct(b.matterId,`Payment ${fmtRM(p.amount)} removed from ${b.no}`,b.clientId); render(); });
+    document.querySelectorAll("[data-rcpt]").forEach(x=>x.onclick=async()=>{ const n=+x.dataset.rcpt; savePDF(await receiptHTML(b,n),`Receipt ${b.no.replace(/[\/\\:*?"<>|]/g,"-")}-${n+1}.pdf`); });
+  }
+}
+
+function paymentForm(inv){
+  const c=billCalc(inv);
+  openModal(`Record payment — ${inv.no}`,`
+  <p class="small muted" style="margin-top:0">Invoice total ${fmtRM(c.total)} · paid ${fmtRM(c.paid)} · <b>balance ${fmtRM(c.balance)}</b></p>
+  <div class="form">
+    <div><label class="req">Amount (RM)</label><input id="p_amt" type="number" step="0.01" value="${c.balance>0?c.balance.toFixed(2):""}"></div>
+    <div><label>Date received</label><input id="p_date" type="date" value="${today()}"></div>
+    <div><label>Method</label><select id="p_m">${opts(PAY_METHODS,PAY_METHODS[0])}</select></div>
+    <div><label>Reference (cheque / transaction no.)</label><input id="p_ref"></div>
+  </div>`,
+  async()=>{
+    const amt=r2($("#p_amt").value); if(!(amt>0)){ toast("Enter an amount"); return false; }
+    inv.payments=inv.payments||[]; inv.payments.push({date:$("#p_date").value,amount:amt,method:$("#p_m").value,ref:$("#p_ref").value.trim(),at:nowISO()});
+    inv.status=invStatus(inv); inv.updatedAt=nowISO(); await put("invoices",inv);
+    if(inv.matterId){ const m=matterById(inv.matterId); if(m){ m.paid=r2((Number(m.paid)||0)+amt); m.updatedAt=nowISO(); await put("matters",m); } }
+    await logAct(inv.matterId,`Payment received ${fmtRM(amt)} for ${inv.no} (${$("#p_m").value})`,inv.clientId);
+    toast("Payment recorded"); render();
+  },"Save payment");
+}
+
+/* ---- printable document (A4) ---- */
+function numWords(n){
+  const a=["","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Eleven","Twelve","Thirteen","Fourteen","Fifteen","Sixteen","Seventeen","Eighteen","Nineteen"],t=["","","Twenty","Thirty","Forty","Fifty","Sixty","Seventy","Eighty","Ninety"];
+  const h=x=>x<20?a[x]:x<100?t[Math.floor(x/10)]+(x%10?" "+a[x%10]:""):a[Math.floor(x/100)]+" Hundred"+(x%100?" "+h(x%100):"");
+  if(n===0) return "Zero"; let out=[],sc=["","Thousand","Million","Billion"],i=0;
+  while(n>0){ const k=n%1000; if(k) out.unshift(h(k)+(sc[i]?" "+sc[i]:"")); n=Math.floor(n/1000); i++; }
+  return out.join(" ");
+}
+function rmWords(v){ v=r2(v); const rm=Math.floor(v), sen=Math.round((v-rm)*100); return "Ringgit Malaysia "+numWords(rm)+(sen?" and Sen "+numWords(sen):"")+" Only"; }
+async function firmInfo(){ const k=["firmName","firmReg","firmAddr","firmPhone","firmEmail","sstNo","bankInfo","firmLogo"]; const o={}; for(const x of k) o[x]=await getSetting(x,""); return o; }
+const nl2br = s => esc(s).replace(/\n/g,"<br>");
+function docShell(f,title,body){
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+  @page{size:A4;margin:14mm 14mm 16mm}
+  body{font-family:"Segoe UI",Arial,sans-serif;color:#1b1f2a;font-size:11.5px;margin:0;background:#888}
+  .page{background:#fff;width:210mm;min-height:297mm;margin:12px auto;padding:14mm;box-sizing:border-box;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+  @media print{body{background:#fff}.page{margin:0;box-shadow:none;width:auto;min-height:0;padding:0}}
+  .lh{display:flex;gap:16px;align-items:flex-start;border-bottom:3px solid #c9a227;padding-bottom:12px}
+  .lh img{max-height:70px;max-width:160px}.lh .f{flex:1}.lh h1{margin:0;font-size:19px;color:#14213d}.lh .s{color:#555;font-size:10.5px;line-height:1.45}
+  .ttl{display:flex;justify-content:space-between;align-items:flex-end;margin:18px 0 12px}
+  .ttl h2{margin:0;font-size:24px;letter-spacing:2px;color:#14213d}
+  .meta td{padding:2px 0 2px 14px;font-size:11px}.meta td:first-child{color:#666;padding-left:0}
+  .to{background:#f6f7f9;border-left:3px solid #14213d;padding:10px 12px;margin-bottom:14px;line-height:1.5}
+  table.it{width:100%;border-collapse:collapse;margin-top:6px}
+  table.it th{background:#14213d;color:#fff;text-align:left;padding:7px 8px;font-size:10.5px;font-weight:600}
+  table.it td{padding:7px 8px;border-bottom:1px solid #e3e6ec;vertical-align:top}
+  table.it .r{text-align:right;white-space:nowrap}
+  .sec td{background:#f3f0e2;font-weight:600;font-size:10.5px;color:#6b5a14}
+  .tot{margin-left:auto;width:290px;margin-top:10px;border-collapse:collapse}.tot td{padding:4px 8px}.tot td:last-child{text-align:right}
+  .tot .g td{border-top:2px solid #14213d;font-weight:700;font-size:13px;color:#14213d;padding-top:7px}
+  .words{margin-top:8px;font-style:italic;color:#444}
+  .box{margin-top:16px;line-height:1.5}.box h4{margin:0 0 4px;font-size:11px;color:#14213d;text-transform:uppercase;letter-spacing:.5px}
+  .stamp{display:inline-block;border:3px solid;padding:4px 14px;font-weight:800;font-size:18px;letter-spacing:3px;transform:rotate(-8deg);border-radius:6px}
+  .sign{margin-top:40px;display:flex;justify-content:space-between}.sign div{width:42%;border-top:1px solid #333;padding-top:4px;font-size:10.5px;color:#555}
+  .foot{margin-top:26px;font-size:9px;color:#999;text-align:center}
+  </style></head><body><div class="page">
+  <div class="lh">${f.firmLogo?`<img src="${f.firmLogo}">`:""}<div class="f"><h1>${esc(f.firmName||"Your Law Firm")}</h1><div class="s">${f.firmReg?esc(f.firmReg)+"<br>":""}${nl2br(f.firmAddr)}${f.firmAddr?"<br>":""}${[f.firmPhone&&"Tel: "+esc(f.firmPhone),f.firmEmail&&"Email: "+esc(f.firmEmail)].filter(Boolean).join(" · ")}${f.sstNo?"<br>SST Reg. No.: "+esc(f.sstNo):""}</div></div></div>
+  ${body}
+  <div class="foot">This is a computer-generated document. · Generated by MeyCDB</div></div></body></html>`;
+}
+async function billHTML(kind,b){
+  const f=await firmInfo(), cl=clientById(b.clientId)||{}, m=matterById(b.matterId), c=billCalc(b), st=kind==="invoice"?invStatus(b):b.status;
+  const row=(i,n)=>`<tr><td>${n}</td><td>${nl2br(i.desc)}</td><td class="r">${esc(i.qty)}</td><td class="r">${fmtRM(i.price).replace("RM ","")}</td><td class="r">${fmtRM(r2((Number(i.qty)||0)*(Number(i.price)||0))).replace("RM ","")}</td></tr>`;
+  const fees=b.items.filter(i=>i.kind!=="Disbursement"), disb=b.items.filter(i=>i.kind==="Disbursement");
+  let n=0;
+  const stamp=kind==="invoice"&&st==="Paid"?`<span class="stamp" style="color:#1f8a4c;border-color:#1f8a4c">PAID</span>`:kind==="invoice"&&st==="Cancelled"?`<span class="stamp" style="color:#c0392b;border-color:#c0392b">CANCELLED</span>`:"";
+  const body=`
+  <div class="ttl"><div><h2>${kind==="quote"?"QUOTATION":(b.taxOn&&c.tax?"TAX INVOICE":"INVOICE")}</h2>${stamp}</div>
+    <table class="meta"><tr><td>${kind==="quote"?"Quotation":"Invoice"} No.</td><td><b>${esc(b.no)}</b></td></tr><tr><td>Date</td><td>${fmtDate(b.date)}</td></tr>
+    ${kind==="quote"?`<tr><td>Valid until</td><td>${fmtDate(b.validUntil)}</td></tr>`:`<tr><td>Due date</td><td>${fmtDate(b.dueDate)}</td></tr>`}
+    ${m?`<tr><td>Our ref.</td><td>${esc(m.matterNo)}${m.fileRef?" / "+esc(m.fileRef):""}</td></tr>`:""}${m&&m.caseNo?`<tr><td>Case / title no.</td><td>${esc(m.caseNo)}</td></tr>`:""}</table></div>
+  <div class="to"><b>${kind==="quote"?"Prepared for":"Bill to"}:</b><br><b>${esc(cl.name)}</b>${cl.idNo?` (${esc(cl.idNo)})`:""}<br>${cl.contactPerson?"Attn: "+esc(cl.contactPerson)+"<br>":""}${nl2br(cl.address)}${cl.address?"<br>":""}${[cl.phone,cl.email].filter(Boolean).map(esc).join(" · ")}</div>
+  ${b.subject||m?`<div style="margin-bottom:8px"><b>Re: ${esc(b.subject||m.title)}</b></div>`:""}
+  <table class="it"><tr><th style="width:26px">No.</th><th>Description</th><th class="r" style="width:50px">Qty</th><th class="r" style="width:95px">Unit (RM)</th><th class="r" style="width:100px">Amount (RM)</th></tr>
+    ${fees.length?`<tr class="sec"><td colspan="5">Professional Fees${b.taxOn&&Number(b.taxRate)?` (subject to Service Tax ${esc(b.taxRate)}%)`:""}</td></tr>${fees.map(i=>row(i,++n)).join("")}`:""}
+    ${disb.length?`<tr class="sec"><td colspan="5">Disbursements</td></tr>${disb.map(i=>row(i,++n)).join("")}`:""}
+  </table>
+  <table class="tot"><tr><td>Professional fees</td><td>${fmtRM(c.fees)}</td></tr>
+    ${c.discount?`<tr><td>Less: discount</td><td>(${fmtRM(c.discount)})</td></tr>`:""}
+    ${b.taxOn&&Number(b.taxRate)?`<tr><td>Service Tax ${esc(b.taxRate)}%</td><td>${fmtRM(c.tax)}</td></tr>`:""}
+    ${c.disb?`<tr><td>Disbursements</td><td>${fmtRM(c.disb)}</td></tr>`:""}
+    <tr class="g"><td>TOTAL</td><td>${fmtRM(c.total)}</td></tr>
+    ${kind==="invoice"&&c.paid?`<tr><td>Less: paid</td><td>(${fmtRM(c.paid)})</td></tr><tr class="g"><td>BALANCE DUE</td><td>${fmtRM(c.balance)}</td></tr>`:""}
+  </table>
+  <div class="words">${rmWords(c.total)}</div>
+  ${b.notes?`<div class="box"><h4>Notes</h4>${nl2br(b.notes)}</div>`:""}
+  ${kind==="invoice"&&f.bankInfo?`<div class="box"><h4>Payment details</h4>${nl2br(f.bankInfo)}</div>`:""}
+  ${b.terms?`<div class="box"><h4>Terms &amp; conditions</h4>${nl2br(b.terms)}</div>`:""}
+  <div class="sign"><div>For and on behalf of<br><b>${esc(f.firmName||"")}</b></div>${kind==="quote"?`<div>Accepted by client (signature, name &amp; date)</div>`:"<div style='border:0'></div>"}</div>`;
+  return docShell(f,`${kind==="quote"?"Quotation":"Invoice"} ${b.no}`,body);
+}
+async function receiptHTML(inv,idx){
+  const f=await firmInfo(), cl=clientById(inv.clientId)||{}, p=inv.payments[idx], c=billCalc(inv);
+  const paidTo=r2(inv.payments.slice(0,idx+1).reduce((s,x)=>s+(Number(x.amount)||0),0));
+  const body=`<div class="ttl"><h2>OFFICIAL RECEIPT</h2><table class="meta"><tr><td>Receipt No.</td><td><b>${esc(inv.no)}-R${idx+1}</b></td></tr><tr><td>Date</td><td>${fmtDate(p.date)}</td></tr></table></div>
+  <div class="to">Received from: <b>${esc(cl.name)}</b>${cl.idNo?` (${esc(cl.idNo)})`:""}</div>
+  <table class="it"><tr><th>Description</th><th class="r" style="width:130px">Amount (RM)</th></tr><tr><td>Payment for Invoice ${esc(inv.no)}${inv.subject?" — "+esc(inv.subject):""}<br><span style="color:#666">Method: ${esc(p.method)}${p.ref?" · Ref: "+esc(p.ref):""}</span></td><td class="r"><b>${fmtRM(p.amount).replace("RM ","")}</b></td></tr></table>
+  <div class="words">${rmWords(p.amount)}</div>
+  <table class="tot"><tr><td>Invoice total</td><td>${fmtRM(c.total)}</td></tr><tr><td>Total paid to date</td><td>${fmtRM(paidTo)}</td></tr><tr class="g"><td>Balance</td><td>${fmtRM(r2(c.total-paidTo))}</td></tr></table>
+  <div class="sign"><div style="border:0"></div><div>Received by<br><b>${esc(f.firmName||"")}</b></div></div>`;
+  return docShell(f,`Receipt ${inv.no}-R${idx+1}`,body);
+}
+async function savePDF(html,filename){
+  if(window.meycdb&&window.meycdb.savePDF){
+    try{ const r=await window.meycdb.savePDF(html,filename); if(r&&r.saved) toast("PDF saved: "+r.path); }catch(e){ alert("Could not save PDF: "+e.message); }
+    return;
+  }
+  // Browser: open in a new window and use "Save as PDF" in the print dialog
+  const w=window.open("","_blank"); if(!w){ alert("Allow pop-ups to save the PDF."); return; }
+  w.document.open(); w.document.write(html.replace("</body>",`<script>setTimeout(()=>print(),300)<\/script></body>`)); w.document.close();
+}
+
 /* ---------------- Settings & backup ---------------- */
 async function viewSettings(){
   setTitle("Settings & Backup");
-  const firm=await getSetting("firmName",""), prefix=await getSetting("matterPrefix","ML"), pin=await getSetting("pinHash","");
+  const g=async(k,d="")=>esc(await getSetting(k,d));
+  const pin=await getSetting("pinHash",""), logo=await getSetting("firmLogo",""), prefix=await getSetting("matterPrefix","ML");
   let usage=""; try{ if(navigator.storage&&navigator.storage.estimate){ const e=await navigator.storage.estimate(); usage=`${fmtSize(e.usage||0)} used of approx. ${fmtSize(e.quota||0)} available`; } }catch(e){}
   $("#view").innerHTML=`
-  <div class="grid2">
-  <div class="card"><h2>🏛 Firm settings</h2>
+  <div class="card"><h2>🏛 Firm details &amp; letterhead <span class="small muted" style="font-weight:400">— printed on quotations, invoices &amp; receipts</span></h2>
     <div class="form">
-      <div class="full"><label>Firm name</label><input id="s_firm" value="${esc(firm)}" placeholder="e.g. Messrs. Ahmad & Partners"></div>
-      <div><label>Matter number prefix</label><input id="s_prefix" value="${esc(prefix)}"></div>
-      <div><label>Example</label><input disabled value="${esc(prefix)}/${new Date().getFullYear()}/0001"></div>
-      <div class="full"><button class="btn primary" id="s_save">Save settings</button></div>
+      <div><label>Firm name</label><input id="s_firm" value="${await g("firmName")}" placeholder="e.g. Messrs. Ahmad &amp; Partners"></div>
+      <div><label>Registration / BC no.</label><input id="s_reg" value="${await g("firmReg")}"></div>
+      <div class="full"><label>Address</label><textarea id="s_addr">${await g("firmAddr")}</textarea></div>
+      <div><label>Phone</label><input id="s_phone" value="${await g("firmPhone")}"></div>
+      <div><label>Email</label><input id="s_email" value="${await g("firmEmail")}"></div>
+      <div><label>SST registration no.</label><input id="s_sst" value="${await g("sstNo")}"></div>
+      <div><label>Firm logo</label><div style="display:flex;gap:8px;align-items:center">${logo?`<img src="${logo}" style="max-height:38px;max-width:110px;border:1px solid var(--line);border-radius:4px">`:""}<button class="btn sm" id="s_logoBtn">${logo?"Change":"Upload"}</button>${logo?`<button class="btn sm danger" id="s_logoClr">Remove</button>`:""}<input type="file" id="s_logo" accept="image/*" hidden></div></div>
+      <div class="full"><label>Bank / payment details (shown on invoices)</label><textarea id="s_bank" placeholder="e.g. Maybank — Ahmad &amp; Partners Client Account&#10;Acc. no.: 5123 4567 8901">${await g("bankInfo")}</textarea></div>
     </div>
   </div>
+  <div class="card"><h2>🧾 Numbering &amp; billing defaults</h2>
+    <div class="form" style="grid-template-columns:repeat(3,1fr)">
+      <div><label>Matter no. prefix</label><input id="s_prefix" value="${esc(prefix)}"></div>
+      <div><label>Quotation no. prefix</label><input id="s_qp" value="${await g("quotePrefix","QT")}"></div>
+      <div><label>Invoice no. prefix</label><input id="s_ip" value="${await g("invPrefix","INV")}"></div>
+      <div><label>Service Tax (SST) rate %</label><input id="s_tax" type="number" step="0.01" value="${await g("taxRate",8)}"></div>
+      <div><label>Charge SST by default</label><select id="s_taxOn"><option value="1" ${await getSetting("taxOn",true)?"selected":""}>Yes</option><option value="0" ${await getSetting("taxOn",true)?"":"selected"}>No</option></select></div>
+      <div></div>
+      <div><label>Quotation valid for (days)</label><input id="s_qd" type="number" value="${await g("quoteValidDays",30)}"></div>
+      <div><label>Invoice due in (days)</label><input id="s_id" type="number" value="${await g("invDueDays",14)}"></div>
+      <div></div>
+      <div style="grid-column:1/-1"><label>Default quotation terms</label><textarea id="s_qt">${await g("quoteTerms")}</textarea></div>
+      <div style="grid-column:1/-1"><label>Default invoice terms</label><textarea id="s_it">${await g("invTerms")}</textarea></div>
+    </div>
+    <div style="margin-top:12px"><button class="btn primary" id="s_save">Save settings</button></div>
+  </div>
+  <div class="grid2">
   <div class="card"><h2>🔒 PIN lock</h2>
     <p class="small muted" style="margin-top:0">${pin?"A PIN is set. MeyCDB asks for it each time it opens.":"No PIN set. Anyone using this computer can open MeyCDB."} The PIN stops casual access; for real protection also keep Windows locked with a password and the disk encrypted (BitLocker).</p>
     <div class="form"><div><label>New PIN (4+ digits)</label><input id="s_pin" type="password" autocomplete="new-password"></div><div style="align-self:end;display:flex;gap:8px"><button class="btn primary" id="s_pinset">${pin?"Change":"Set"} PIN</button>${pin?`<button class="btn danger" id="s_pinclr">Remove</button>`:""}</div></div>
   </div>
+  <div class="card"><h2>ℹ About</h2>
+    <div class="about"><div class="logo">MCDB</div><div>
+      <b style="font-size:17px">MeyCDB</b> <span class="muted">v${APP_VERSION}</span><br>
+      Law firm client, matter, document &amp; billing database<br>
+      <b>Developer: Kamil</b><br>
+      <span class="small muted">© ${new Date().getFullYear()} Kamil. All data is stored offline on this computer.</span>
+    </div></div>
   </div>
-  <div class="card"><h2>💾 Backup & restore</h2>
-    <p class="small" style="margin-top:0">Everything — clients, matters, notes <b>and all uploaded documents</b> — is stored only on this computer. Export a backup regularly to an external drive or cloud folder (Google Drive / OneDrive). ${usage?`<br><span class="muted">Storage: ${usage}</span>`:""}</p>
+  </div>
+  <div class="card"><h2>💾 Backup &amp; restore</h2>
+    <p class="small" style="margin-top:0">Everything — clients, matters, notes, quotations, invoices <b>and all uploaded documents</b> — is stored only on this computer. Export a backup regularly to an external drive or cloud folder (Google Drive / OneDrive). ${usage?`<br><span class="muted">Storage: ${usage}</span>`:""}</p>
     <div class="toolbar"><button class="btn gold" id="b_exp">⬇ Export full backup (.meycdb)</button><button class="btn" id="b_imp">⬆ Restore from backup…</button><input type="file" id="b_file" accept=".meycdb,.json" hidden><button class="btn" id="b_csv">Export clients &amp; matters (CSV)</button></div>
     <p class="small muted">Last backup: ${fmtDT(await getSetting("lastBackup",""))}</p>
   </div>
-  <div class="card"><h2>🧹 Danger zone</h2><button class="btn danger" id="b_wipe">Erase all data on this computer</button></div>
-  <p class="small muted">MeyCDB v1.0 · Offline law firm client, matter &amp; document records</p>`;
-  $("#s_save").onclick=async()=>{ await setSetting("firmName",$("#s_firm").value.trim()); await setSetting("matterPrefix",$("#s_prefix").value.trim()||"ML"); applyFirm(); toast("Settings saved"); render(); };
+  <div class="card"><h2>🧹 Danger zone</h2><button class="btn danger" id="b_wipe">Erase all data on this computer</button></div>`;
+  $("#s_save").onclick=async()=>{
+    const map={firmName:"s_firm",firmReg:"s_reg",firmAddr:"s_addr",firmPhone:"s_phone",firmEmail:"s_email",sstNo:"s_sst",bankInfo:"s_bank",quoteTerms:"s_qt",invTerms:"s_it"};
+    for(const [k,id] of Object.entries(map)) await setSetting(k,$("#"+id).value.trim());
+    await setSetting("matterPrefix",$("#s_prefix").value.trim()||"ML"); await setSetting("quotePrefix",$("#s_qp").value.trim()||"QT"); await setSetting("invPrefix",$("#s_ip").value.trim()||"INV");
+    await setSetting("taxRate",Number($("#s_tax").value)||0); await setSetting("taxOn",$("#s_taxOn").value==="1");
+    await setSetting("quoteValidDays",Number($("#s_qd").value)||30); await setSetting("invDueDays",Number($("#s_id").value)||14);
+    applyFirm(); toast("Settings saved"); render();
+  };
+  $("#s_logoBtn").onclick=()=>$("#s_logo").click();
+  $("#s_logo").onchange=async e=>{ const f=e.target.files[0]; if(!f) return; if(f.size>1.5*1048576){ toast("Logo too large (max 1.5 MB)"); return; } const r=new FileReader(); r.onload=async()=>{ await setSetting("firmLogo",r.result); toast("Logo saved"); render(); }; r.readAsDataURL(f); };
+  if($("#s_logoClr")) $("#s_logoClr").onclick=async()=>{ await setSetting("firmLogo",""); render(); };
   $("#s_pinset").onclick=async()=>{ const p=$("#s_pin").value.trim(); if(!/^\d{4,}$/.test(p)){ toast("PIN must be 4 or more digits"); return; } await setSetting("pinHash",await sha256("meycdb:"+p)); toast("PIN set"); render(); };
   if($("#s_pinclr")) $("#s_pinclr").onclick=async()=>{ if(confirm("Remove PIN lock?")){ await setSetting("pinHash",""); toast("PIN removed"); render(); } };
   $("#b_exp").onclick=exportBackup;
   $("#b_imp").onclick=()=>$("#b_file").click();
   $("#b_file").onchange=e=>{ const f=e.target.files[0]; if(f) importBackup(f); e.target.value=""; };
   $("#b_csv").onclick=exportCSV;
-  $("#b_wipe").onclick=async()=>{ if(prompt('Type ERASE to delete ALL clients, matters and documents on this computer.')!=="ERASE") return; for(const s of ["clients","matters","docs","files","activity","settings"]) await reqP(tx(s,"readwrite").clear()); toast("All data erased"); go("dashboard"); };
+  $("#b_wipe").onclick=async()=>{ if(prompt('Type ERASE to delete ALL clients, matters, documents and invoices on this computer.')!=="ERASE") return; for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices"]) await reqP(tx(s,"readwrite").clear()); toast("All data erased"); go("dashboard"); };
 }
 
 function blobToB64(blob){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(",")[1]||""); r.onerror=()=>rej(r.error); r.readAsDataURL(blob); }); }
@@ -686,7 +1053,7 @@ function b64ToBlob(b64,type){ const bin=atob(b64); const u=new Uint8Array(bin.le
 async function exportBackup(){
   toast("Preparing backup…");
   const data={app:"MeyCDB",version:1,exportedAt:nowISO()};
-  for(const s of ["clients","matters","docs","activity","settings"]) data[s]=await getAll(s);
+  for(const s of ["clients","matters","docs","activity","settings","quotes","invoices"]) data[s]=await getAll(s);
   // write files one by one into the output parts so very large backups don't need one giant string
   const parts=[JSON.stringify(data).slice(0,-1)+',"files":['];
   const files=await getAll("files"); const meta=Object.fromEntries(data.docs.map(d=>[d.id,d]));
@@ -702,11 +1069,11 @@ async function exportBackup(){
 async function importBackup(file){
   let data; try{ data=JSON.parse(await file.text()); }catch(e){ alert("This file is not a valid MeyCDB backup."); return; }
   if(data.app!=="MeyCDB"){ alert("This file is not a MeyCDB backup."); return; }
-  const mode=confirm(`Backup from ${fmtDT(data.exportedAt)}: ${data.clients.length} clients, ${data.matters.length} matters, ${data.docs.length} documents.\n\nOK = REPLACE all current data with this backup\nCancel = MERGE (add / update records, keep existing)`)?"replace":"merge";
+  const mode=confirm(`Backup from ${fmtDT(data.exportedAt)}: ${data.clients.length} clients, ${data.matters.length} matters, ${data.docs.length} documents, ${(data.invoices||[]).length} invoices.\n\nOK = REPLACE all current data with this backup\nCancel = MERGE (add / update records, keep existing)`)?"replace":"merge";
   if(mode==="replace" && !confirm("Really replace ALL current data? Current records not in the backup will be lost.")) return;
   toast("Restoring…");
-  if(mode==="replace") for(const s of ["clients","matters","docs","files","activity","settings"]) await reqP(tx(s,"readwrite").clear());
-  for(const s of ["clients","matters","docs","activity","settings"]) for(const r of (data[s]||[])) await put(s,r);
+  if(mode==="replace") for(const s of ["clients","matters","docs","files","activity","settings","quotes","invoices"]) await reqP(tx(s,"readwrite").clear());
+  for(const s of ["clients","matters","docs","activity","settings","quotes","invoices"]) for(const r of (data[s]||[])) await put(s,r);
   for(const f of (data.files||[])) await put("files",{id:f.id,blob:b64ToBlob(f.b64,f.type)});
   await applyFirm(); toast("Backup restored"); go("dashboard");
 }
@@ -722,6 +1089,7 @@ function exportCSV(){
 
 /* ---------------- Modal ---------------- */
 function openModal(title,body,onSave,saveLabel="Save"){
+  $("#modal").style.width="";
   $("#modal").innerHTML=`<header><h3>${esc(title)}</h3><button class="btn sm" id="mx">✕</button></header><div class="body">${body}</div><footer><button class="btn" id="mc">Cancel</button><button class="btn primary" id="ms">${esc(saveLabel)}</button></footer>`;
   $("#modalBg").classList.add("show");
   const close=()=>$("#modalBg").classList.remove("show");

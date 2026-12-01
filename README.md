@@ -1,6 +1,8 @@
 # MeyCDB (MCDB)
 
-Offline client, matter/job and document records for law firms. Developer: Kamil.
+Offline client, matter/job, document and billing database for law firms.
+
+**Developer: Kamil**
 
 ## Features
 - **Clients**: individual or company, IC / passport / SSM no., contacts, address, notes, auto client no. (C00001…)
@@ -9,6 +11,9 @@ Offline client, matter/job and document records for law firms. Developer: Kamil.
 - **Activity trail** per matter: every upload, status change, edit and note is time-stamped
 - **Global search** across clients, matters and documents (name, IC, case no., description, tags)
 - Dashboard with upcoming dates, recent uploads and active matters
+- **Quotations** per client (optionally linked to a matter): professional fees + disbursements, discount, Service Tax (SST, default 8%), validity date, status, one-click **Convert to Invoice**
+- **Invoices**: auto numbering (INV/2026/0001), due dates, record payments (partial or full), Paid/Partially Paid/Overdue tracking, receipts per payment
+- **PDF export** of quotations, (tax) invoices and official receipts on your firm letterhead (logo, address, SST no., bank details, amount in words)
 - PIN lock, full backup/restore (.meycdb file includes all documents), CSV export, print
 
 ## Use straight away

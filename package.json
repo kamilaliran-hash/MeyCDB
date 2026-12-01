@@ -1,7 +1,7 @@
 {
   "name": "meycdb",
   "productName": "MeyCDB",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Offline client, matter and document records for law firms",
   "author": "Kamil",
   "main": "main.js",
@@ -16,11 +16,23 @@
   "build": {
     "appId": "com.kamil.meycdb",
     "productName": "MeyCDB",
-    "files": ["main.js", "app/**", "build/icon.png", "build/icon.ico"],
-    "directories": { "output": "dist", "buildResources": "build" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**",
+      "build/icon.png",
+      "build/icon.ico"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
     "win": {
       "icon": "build/icon.ico",
-      "target": ["nsis", "portable"]
+      "target": [
+        "nsis",
+        "portable"
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -30,6 +42,9 @@
       "shortcutName": "MeyCDB",
       "artifactName": "MeyCDB-Setup-${version}.${ext}"
     },
-    "portable": { "artifactName": "MeyCDB-${version}-portable.exe" }
+    "portable": {
+      "artifactName": "MeyCDB-${version}-portable.exe"
+    },
+    "copyright": "© 2026 Kamil"
   }
 }
